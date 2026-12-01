@@ -4,15 +4,16 @@
 <%@ taglib prefix="l" tagdir="/WEB-INF/tags/layout" %>
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
+<%@ page import="com.octopus.teamcity.oidc.EditorSupport" %>
 <%@ page import="com.octopus.teamcity.oidc.JwtBuildFeature" %>
 <%@ page import="com.octopus.teamcity.oidc.OidcConnection" %>
 <%@ page import="jetbrains.buildServer.serverSide.auth.Permission" %>
 <%@ page import="jetbrains.buildServer.users.SUser" %>
 <%@ page import="jetbrains.buildServer.web.util.SessionUser" %>
 <%
-    pageContext.setAttribute("jwtRootUrlNeedsHttps", !JwtBuildFeature.isRootUrlHttps());
+    pageContext.setAttribute("jwtRootUrlNeedsHttps", !EditorSupport.isRootUrlHttps());
 
-    final JwtBuildFeature.SampleClaims jwtSamples = JwtBuildFeature.sampleClaimsFor(request.getParameter("id"));
+    final EditorSupport.SampleClaims jwtSamples = EditorSupport.sampleClaimsFor(request.getParameter("id"));
     pageContext.setAttribute("sampleBranch", jwtSamples.branch());
     pageContext.setAttribute("sampleTriggerType", jwtSamples.triggerType());
     pageContext.setAttribute("sampleHasVcsRoot", jwtSamples.hasVcsRoot());
@@ -22,8 +23,8 @@
 
     // OidcSettingsManager lives in the plugin's child Spring context, not TC's root web
     // context, so WebApplicationContextUtils can't see it. Use the static accessor instead.
-    pageContext.setAttribute("maxTokenLifetimeMinutes", JwtBuildFeature.maxTokenLifetimeMinutes());
-    pageContext.setAttribute("jwtIssuerUrl", JwtBuildFeature.issuerUrl());
+    pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
+    pageContext.setAttribute("jwtIssuerUrl", EditorSupport.issuerUrl());
 
     final SUser editJwtCurrentUser = SessionUser.getUser(request);
     pageContext.setAttribute("currentUserCanConfigureMax",

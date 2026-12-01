@@ -4,9 +4,9 @@
 <%@ taglib prefix="l" tagdir="/WEB-INF/tags/layout" %>
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
-<%@ page import="com.octopus.teamcity.oidc.JwtBuildFeature" %>
+<%@ page import="com.octopus.teamcity.oidc.EditorSupport" %>
 <%
-    pageContext.setAttribute("maxTokenLifetimeMinutes", JwtBuildFeature.maxTokenLifetimeMinutes());
+    pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
 %>
 <link rel="stylesheet" href="${pageContext.request.contextPath}/plugins/teamcity-oidc-plugin/jwt-admin.css"/>
 

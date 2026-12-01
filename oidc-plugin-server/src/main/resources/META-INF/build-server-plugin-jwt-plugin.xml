@@ -15,6 +15,7 @@
     <bean id="oidcIssuerUrlProvider" class="com.octopus.teamcity.oidc.OidcIssuerUrlProvider"/>
     <bean id="oidcSettingsController" class="com.octopus.teamcity.oidc.OidcSettingsController"/>
     <bean id="keyRotationScheduler" class="com.octopus.teamcity.oidc.KeyRotationScheduler"/>
+    <bean id="editorSupport" class="com.octopus.teamcity.oidc.EditorSupport"/>
     <bean id="jwtBuildFeature" class="com.octopus.teamcity.oidc.JwtBuildFeature" />
     <bean id="jwtIssuanceService" class="com.octopus.teamcity.oidc.JwtIssuanceService" />
     <bean id="jwtIssuanceCacheLifecycle" class="com.octopus.teamcity.oidc.JwtIssuanceCacheLifecycle" />
