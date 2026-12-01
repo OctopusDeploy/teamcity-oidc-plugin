@@ -367,4 +367,54 @@ public class JwtIssuanceServiceTest {
         assertThat(com.nimbusds.jwt.SignedJWT.parse(token).getJWTClaimsSet().getSubject())
                 .isEqualTo("project:project812:build_type:bt9031");
     }
+
+    @Test
+    public void issueReturnsEachFeaturesTokenAsASecret() throws Exception {
+        enableFeature();
+
+        final var credentials = service.issue(runningBuild);
+
+        assertThat(credentials.secrets()).containsOnlyKeys("jwt.token");
+        com.nimbusds.jwt.SignedJWT.parse(credentials.secrets().get("jwt.token"));
+        assertThat(credentials.values()).isEmpty();
+    }
+
+    @Test
+    public void issueReturnsNoneWithoutTheFeatureOrOverHttp() {
+        when(runningBuild.getBuildFeaturesOfType("oidc-plugin")).thenReturn(Collections.emptyList());
+        assertThat(service.issue(runningBuild)).isEqualTo(BuildCredentials.none());
+
+        when(runningBuild.getBuildFeaturesOfType("oidc-plugin")).thenReturn(List.of(featureDescriptor));
+        lenient().when(featureDescriptor.getParameters()).thenReturn(Map.of());
+        final var server = mock(SBuildServer.class);
+        when(server.getRootUrl()).thenReturn("http://teamcity.example.com");
+        final var insecureService = new JwtIssuanceService(
+                new OidcIssuerUrlProvider(server, new OidcSettingsManager(tempDir)),
+                new JwtMinter(TestJwtKeyManagerFactory.create(serverPaths)),
+                new OidcSettingsManager(tempDir),
+                mock(OidcConnectionsManager.class));
+        assertThat(insecureService.issue(runningBuild)).isEqualTo(BuildCredentials.none());
+    }
+
+    @Test
+    public void issueDoesNotCache() throws Exception {
+        enableFeature();
+
+        final var first = com.nimbusds.jwt.SignedJWT.parse(service.issue(runningBuild).secrets().get("jwt.token"));
+        final var second = com.nimbusds.jwt.SignedJWT.parse(service.issue(runningBuild).secrets().get("jwt.token"));
+
+        assertThat(second.getJWTClaimsSet().getJWTID()).isNotEqualTo(first.getJWTClaimsSet().getJWTID());
+    }
+
+    @Test
+    public void parameterNamesResolvesTheFeaturesVariableName() {
+        assertThat(service.parameterNames(Map.of("token_variable_name", "octopus.jwt"), null))
+                .containsExactly("octopus.jwt");
+        assertThat(service.parameterNames(Map.of(), null)).containsExactly("jwt.token");
+    }
+
+    @Test
+    public void featureTypeIsTheOidcFeature() {
+        assertThat(service.featureType()).isEqualTo("oidc-plugin");
+    }
 }

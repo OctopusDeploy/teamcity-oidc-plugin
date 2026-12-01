@@ -2,7 +2,9 @@ package com.octopus.teamcity.oidc;
 
 import com.nimbusds.jose.JOSEException;
 import jetbrains.buildServer.serverSide.SBuild;
+import jetbrains.buildServer.serverSide.SProject;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -25,7 +27,7 @@ import java.util.logging.Logger;
  * same JWT value lands in both the masking set and the {@code jwt.token} shared parameter —
  * regardless of which extension runs first.
  */
-public class JwtIssuanceService {
+public class JwtIssuanceService implements BuildCredentialsHandler {
     private static final Logger LOG = Logger.getLogger(JwtIssuanceService.class.getName());
 
     private final OidcIssuerUrlProvider issuerUrlProvider;
@@ -52,15 +54,31 @@ public class JwtIssuanceService {
      * missing.
      */
     public @NotNull Map<String, String> tokensFor(@NotNull final SBuild build) {
+        return tokensByBuildId.computeIfAbsent(build.getBuildId(), id -> issue(build).secrets());
+    }
+
+    @Override
+    public @NotNull String featureType() {
+        return JwtBuildFeature.FEATURE_TYPE;
+    }
+
+    @Override
+    public @NotNull Set<String> parameterNames(@NotNull final Map<String, String> featureParameters,
+                                               @Nullable final SProject project) {
+        return Set.of(TokenVariableNameResolver.resolve(featureParameters, connectionsManager, project));
+    }
+
+    @Override
+    public @NotNull BuildCredentials issue(@NotNull final SBuild build) {
         if (build.getBuildFeaturesOfType(JwtBuildFeature.FEATURE_TYPE).isEmpty()) {
-            return Map.of();
+            return BuildCredentials.none();
         }
         final var issuerUrl = issuerUrlProvider.getIssuerUrl();
         if (!OidcUrlUtils.isHttpsUrl(issuerUrl)) {
             LOG.warning("JWT plugin: skipping JWT — issuer URL is not HTTPS: " + sanitize(issuerUrl));
-            return Map.of();
+            return BuildCredentials.none();
         }
-        return tokensByBuildId.computeIfAbsent(build.getBuildId(), id -> issueTokens(build, issuerUrl));
+        return new BuildCredentials(issueTokens(build, issuerUrl), Map.of());
     }
 
     /**
