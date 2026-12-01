@@ -110,7 +110,7 @@ class OidcConnectionCredentialsFactoryTest {
         lenient().when(server.getRootUrl()).thenReturn("https://teamcity.example.com");
         issuerUrlProvider = new OidcIssuerUrlProvider(server, new OidcSettingsManager(tempDir));
         factory = new OidcConnectionCredentialsFactory(
-                extensionHolder, connectionsManager, keyManager, issuerUrlProvider, projectManager, securityContext);
+                extensionHolder, connectionsManager, new JwtMinter(keyManager), issuerUrlProvider, projectManager, securityContext);
 
         lenient().when(securityContext.getAuthorityHolder()).thenReturn(authorityHolder);
         lenient().when(authorityHolder.getAssociatedUser()).thenReturn(user);
@@ -456,7 +456,7 @@ class OidcConnectionCredentialsFactoryTest {
         requestFor(BUILD_TYPE_EXTERNAL_ID);
         final var insecureServer = mock(SBuildServer.class);
         when(insecureServer.getRootUrl()).thenReturn("http://teamcity.example.com");
-        final var insecureFactory = new OidcConnectionCredentialsFactory(extensionHolder, connectionsManager, keyManager,
+        final var insecureFactory = new OidcConnectionCredentialsFactory(extensionHolder, connectionsManager, new JwtMinter(keyManager),
                 new OidcIssuerUrlProvider(insecureServer, new OidcSettingsManager(tempDir)), projectManager, securityContext);
 
         assertThatThrownBy(() -> insecureFactory.requestCredentials(project, descriptor))
