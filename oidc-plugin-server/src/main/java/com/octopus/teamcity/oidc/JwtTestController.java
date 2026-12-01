@@ -29,9 +29,7 @@ import org.springframework.web.servlet.ModelAndView;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -49,19 +47,13 @@ public class JwtTestController extends BaseController {
     static final String PATH = "/admin/jwtTest.html";
     static final String SESSION_TOKEN_PREFIX = "jwt.test.token.";
 
-    /** Resolves a hostname to its addresses; injectable so tests can stub DNS. */
-    @FunctionalInterface
-    interface AddressResolver {
-        InetAddress[] resolve(String host) throws UnknownHostException;
-    }
-
     private final JwtKeyManager keyManager;
     private final SBuildServer buildServer;
     private final OidcConnectionsManager connectionsManager;
     private final OidcIssuerUrlProvider issuerUrlProvider;
     private final HttpClient httpClient;
     private final CSRFFilter csrfFilter;
-    private final AddressResolver addressResolver;
+    private final OutboundAddressGuard addressGuard;
 
     @Autowired
     public JwtTestController(@NotNull final WebControllerManager controllerManager,
@@ -69,20 +61,11 @@ public class JwtTestController extends BaseController {
                              @NotNull final SBuildServer buildServer,
                              @NotNull final OidcConnectionsManager connectionsManager,
                              @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
-                             @NotNull final ExtensionHolder extensionHolder) {
+                             @NotNull final ExtensionHolder extensionHolder,
+                             @NotNull final OutboundAddressGuard addressGuard) {
         this(controllerManager, keyManager, buildServer, connectionsManager, issuerUrlProvider,
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
-                new CSRFFilter(extensionHolder), InetAddress::getAllByName);
-    }
-
-    JwtTestController(@NotNull final WebControllerManager controllerManager,
-                      @NotNull final JwtKeyManager keyManager,
-                      @NotNull final SBuildServer buildServer,
-                      @NotNull final OidcConnectionsManager connectionsManager,
-                      @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
-                      @NotNull final HttpClient httpClient,
-                      @NotNull final CSRFFilter csrfFilter) {
-        this(controllerManager, keyManager, buildServer, connectionsManager, issuerUrlProvider, httpClient, csrfFilter, InetAddress::getAllByName);
+                new CSRFFilter(extensionHolder), addressGuard);
     }
 
     JwtTestController(@NotNull final WebControllerManager controllerManager,
@@ -92,14 +75,14 @@ public class JwtTestController extends BaseController {
                       @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                       @NotNull final HttpClient httpClient,
                       @NotNull final CSRFFilter csrfFilter,
-                      @NotNull final AddressResolver addressResolver) {
+                      @NotNull final OutboundAddressGuard addressGuard) {
         this.keyManager = keyManager;
         this.buildServer = buildServer;
         this.connectionsManager = connectionsManager;
         this.issuerUrlProvider = issuerUrlProvider;
         this.httpClient = httpClient;
         this.csrfFilter = csrfFilter;
-        this.addressResolver = addressResolver;
+        this.addressGuard = addressGuard;
         controllerManager.registerController(PATH, this);
         LOG.info("JWT plugin: JwtTestController registered at " + PATH);
     }
@@ -360,7 +343,7 @@ public class JwtTestController extends BaseController {
         if (!OidcUrlUtils.isHttpsUrl(serviceUrl)) {
             throw new TestStepException("serviceUrl must use HTTPS");
         }
-        checkNotPrivateAddress(serviceUrl);
+        requirePublicAddress(serviceUrl);
         final var tokenRef = request.getParameter("tokenRef");
         final var token = tokenRef != null
                 ? (String) request.getSession().getAttribute(SESSION_TOKEN_PREFIX + tokenRef) : null;
@@ -407,39 +390,14 @@ public class JwtTestController extends BaseController {
         return "Exchange succeeded (HTTP " + status + ")";
     }
 
-    /**
-     * System property that, when set to {@code true}, disables the private-address check in
-     * {@link #checkNotPrivateAddress}. Intended for local development/manual testing where the
-     * target service (e.g. Octopus Deploy) runs in a Docker network alongside TeamCity.
-     * <strong>Never set this in production.</strong>
-     */
-    static final String ALLOW_PRIVATE_EXCHANGE_PROPERTY = "teamcity.oidc.allowPrivateExchangeUrls";
-
-    /**
-     * Resolves {@code url}'s hostname and rejects it if any resolved address is a loopback,
-     * link-local, or RFC-1918 / site-local address. Prevents the exchange test step from being
-     * used as an SSRF probe against internal infrastructure.
-     * <p>
-     * The check is skipped when the system property {@value #ALLOW_PRIVATE_EXCHANGE_PROPERTY}
-     * is {@code true} — useful for local testing with Docker-hosted services.
-     */
-    private void checkNotPrivateAddress(final String url) throws TestStepException {
-        if (Boolean.getBoolean(ALLOW_PRIVATE_EXCHANGE_PROPERTY)) {
-            return;
-        }
-        final var host = URI.create(url).getHost();
-        final InetAddress[] addresses;
+    private void requirePublicAddress(final String url) throws TestStepException {
         try {
-            addresses = SecondaryNodeSecurityManager.runSafeNetworkOperation(() -> addressResolver.resolve(host));
-        } catch (final UnknownHostException e) {
-            throw new TestStepException("Could not resolve host: " + host);
-        }
-        for (final var addr : addresses) {
-            if (addr.isLoopbackAddress() || addr.isSiteLocalAddress()
-                    || addr.isLinkLocalAddress() || addr.isAnyLocalAddress()) {
-                throw new TestStepException(
-                        "serviceUrl resolves to a private or link-local address — not allowed");
-            }
+            addressGuard.requirePublicAddress(url);
+        } catch (final DisallowedAddressException e) {
+            throw new TestStepException(switch (e.reason()) {
+                case UNRESOLVED_HOST -> "Could not resolve host: " + e.host();
+                case PRIVATE_ADDRESS -> "serviceUrl resolves to a private or link-local address — not allowed";
+            });
         }
     }
 
