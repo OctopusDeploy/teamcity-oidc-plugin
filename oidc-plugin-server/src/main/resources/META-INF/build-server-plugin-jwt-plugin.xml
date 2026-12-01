@@ -20,6 +20,13 @@
     <bean id="editorSupport" class="com.octopus.teamcity.oidc.EditorSupport"/>
     <bean id="jwtBuildFeature" class="com.octopus.teamcity.oidc.JwtBuildFeature" />
     <bean id="jwtIssuanceService" class="com.octopus.teamcity.oidc.JwtIssuanceService" />
+    <bean id="buildCredentialsService" class="com.octopus.teamcity.oidc.BuildCredentialsService">
+        <constructor-arg>
+            <list>
+                <ref bean="jwtIssuanceService"/>
+            </list>
+        </constructor-arg>
+    </bean>
     <bean id="jwtIssuanceCacheLifecycle" class="com.octopus.teamcity.oidc.JwtIssuanceCacheLifecycle" />
     <bean id="jwtBuildStartContext" class="com.octopus.teamcity.oidc.JwtBuildStartContext" init-method="register" />
     <bean id="jwtPasswordsProvider" class="com.octopus.teamcity.oidc.JwtPasswordsProvider" init-method="register" />
