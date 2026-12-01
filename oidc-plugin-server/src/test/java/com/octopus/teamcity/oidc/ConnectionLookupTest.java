@@ -4,7 +4,6 @@ import jetbrains.buildServer.serverSide.SBuildServer;
 import jetbrains.buildServer.serverSide.SProject;
 import jetbrains.buildServer.serverSide.oauth.OAuthConnectionDescriptor;
 import jetbrains.buildServer.serverSide.oauth.OAuthConnectionsManager;
-import jetbrains.buildServer.serverSide.oauth.OAuthProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,14 +45,12 @@ class ConnectionLookupTest {
 
     private static OAuthConnectionDescriptor descriptor(final String id, final String providerType,
                                                         final Map<String, String> params) {
-        final var provider = mock(OAuthProvider.class);
-        lenient().when(provider.getType()).thenReturn(providerType);
         final var descriptor = mock(OAuthConnectionDescriptor.class);
         lenient().when(descriptor.getId()).thenReturn(id);
         lenient().when(descriptor.getProjectId()).thenReturn("project3");
         lenient().when(descriptor.getConnectionDisplayName()).thenReturn(id);
         lenient().when(descriptor.getParameters()).thenReturn(params);
-        lenient().when(descriptor.getOauthProvider()).thenReturn(provider);
+        lenient().when(descriptor.getProviderType()).thenReturn(providerType);
         return descriptor;
     }
 

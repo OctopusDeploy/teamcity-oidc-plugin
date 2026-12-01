@@ -4,7 +4,6 @@ import jetbrains.buildServer.serverSide.SBuildServer;
 import jetbrains.buildServer.serverSide.SProject;
 import jetbrains.buildServer.serverSide.oauth.OAuthConnectionDescriptor;
 import jetbrains.buildServer.serverSide.oauth.OAuthConnectionsManager;
-import jetbrains.buildServer.serverSide.oauth.OAuthProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,9 +52,7 @@ public class OidcConnectionsManagerTest {
         lenient().when(c.getProjectId()).thenReturn(projectId);
         lenient().when(c.getConnectionDisplayName()).thenReturn(name);
         lenient().when(c.getParameters()).thenReturn(params);
-        final var provider = mock(OAuthProvider.class);
-        lenient().when(provider.getType()).thenReturn(TYPE);
-        lenient().when(c.getOauthProvider()).thenReturn(provider);
+        lenient().when(c.getProviderType()).thenReturn(TYPE);
         return c;
     }
 

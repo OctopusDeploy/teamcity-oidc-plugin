@@ -43,7 +43,7 @@ public class ConnectionLookup {
                                                                       @NotNull final ConnectionReader<C> reader) {
         if (connectionId == null || connectionId.isBlank()) return Optional.empty();
         final var descriptor = teamcityOAuth.findConnectionById(project, connectionId);
-        if (descriptor == null || !providerType.equals(descriptor.getOauthProvider().getType())) {
+        if (descriptor == null || !providerType.equals(descriptor.getProviderType())) {
             return Optional.empty();
         }
         return Optional.of(reader.read(descriptor, issuerUrlProvider.getIssuerUrl(),
