@@ -434,6 +434,32 @@ public class BuildFeatureUIIT {
         });
     }
 
+    @Test
+    void connectionEditorShowsIssuanceFieldsAndSyncsTheSubjectPreview() {
+        try (final var context = newLoggedInContext()) {
+            final var page = context.newPage();
+            page.navigate(baseUrl + "/admin/editProject.html?projectId=" + PROJECT_ID + "&tab=oauthConnections");
+            page.waitForLoadState();
+            page.evaluate("BS.OAuthConnectionDialog.showAddDialog('oidc-identity-token')");
+            page.locator("#ttl_minutes").waitFor();
+
+            PlaywrightAssertions.assertThat(page.locator("#audience")).isVisible();
+            PlaywrightAssertions.assertThat(page.locator("#algorithm")).isVisible();
+            assertThat(page.locator("#ttl_minutes").locator("xpath=ancestor::td[1]").innerText())
+                    .as("lifetime help text shows the server's maximum")
+                    .containsPattern("max: \\d+ minutes");
+
+            final var preview = page.locator("#oidcConnSubjectPreview");
+            assertThat(preview.inputValue()).isEqualTo("project:<project_id>:build_type:<build_type_id>");
+
+            page.locator(".oidc-conn-dimension-cb[value='connection']").check();
+            assertThat(preview.inputValue())
+                    .isEqualTo("connection_project:<connection_project_id>:connection:<connection_id>:"
+                            + "project:<project_id>:build_type:<build_type_id>");
+            assertThat(page.locator("#subject_dimensions").inputValue()).isEqualTo("connection");
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Playwright helpers
     // -------------------------------------------------------------------------
