@@ -1,16 +1,12 @@
 package com.octopus.teamcity.oidc;
 
 import com.nimbusds.jose.JOSEException;
-import com.nimbusds.jwt.JWTClaimsSet;
 import jetbrains.buildServer.serverSide.SBuild;
 import org.jetbrains.annotations.NotNull;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -33,18 +29,18 @@ public class JwtIssuanceService {
     private static final Logger LOG = Logger.getLogger(JwtIssuanceService.class.getName());
 
     private final OidcIssuerUrlProvider issuerUrlProvider;
-    private final JwtKeyManager keyManager;
+    private final JwtMinter minter;
     private final OidcSettingsManager oidcSettingsManager;
     private final OidcConnectionsManager connectionsManager;
 
     private final ConcurrentHashMap<Long, Map<String, String>> tokensByBuildId = new ConcurrentHashMap<>();
 
     public JwtIssuanceService(@NotNull final OidcIssuerUrlProvider issuerUrlProvider,
-                              @NotNull final JwtKeyManager keyManager,
+                              @NotNull final JwtMinter minter,
                               @NotNull final OidcSettingsManager oidcSettingsManager,
                               @NotNull final OidcConnectionsManager connectionsManager) {
         this.issuerUrlProvider = issuerUrlProvider;
-        this.keyManager = keyManager;
+        this.minter = minter;
         this.oidcSettingsManager = oidcSettingsManager;
         this.connectionsManager = connectionsManager;
     }
@@ -147,27 +143,12 @@ public class JwtIssuanceService {
         final var subject = SubjectComposer.compose(settings.subjectDimensions(), connection,
                 build.getProjectId(), build.getBuildTypeId(), branchName, triggerType);
 
-        final var now = Instant.now();
-        final var claimsBuilder = new JWTClaimsSet.Builder()
-                .jwtID(build.getBuildId() + "-" + UUID.randomUUID())
-                .subject(subject)
-                .audience(List.of(settings.audience()))
-                .issuer(issuerUrl)
-                .issueTime(Date.from(now))
-                .notBeforeTime(Date.from(now))
-                .expirationTime(Date.from(now.plus(settings.ttlMinutes(), ChronoUnit.MINUTES)))
-                .claim("build_type_external_id", build.getBuildTypeExternalId())
-                .claim("project_external_id", build.getProjectExternalId())
-                .claim("build_type_internal_id", build.getBuildTypeId())
-                .claim("project_internal_id", build.getProjectId())
-                .claim("trigger_type", triggerType);
-
-        if (!branchName.isEmpty()) {
-            claimsBuilder.claim("branch", branchName);
-        }
+        final var context = new JwtContext(subject, build.getBuildId() + "-" + UUID.randomUUID(),
+                build.getProjectExternalId(), build.getProjectId(),
+                build.getBuildTypeExternalId(), build.getBuildTypeId(), triggerType, branchName);
 
         try {
-            final var signedJWT = keyManager.sign(claimsBuilder.build(), settings.signingAlgorithm());
+            final var signedJWT = minter.mint(settings, issuerUrl, context, Instant.now());
             LOG.info("JWT plugin: JWT issued successfully for build " + build.getBuildId()
                     + " (iss=" + sanitize(issuerUrl) + ", aud=" + sanitize(settings.audience())
                     + ", alg=" + sanitize(settings.signingAlgorithm())

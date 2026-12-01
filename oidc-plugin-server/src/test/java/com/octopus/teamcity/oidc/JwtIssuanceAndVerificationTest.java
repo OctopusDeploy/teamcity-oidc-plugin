@@ -214,7 +214,7 @@ public class JwtIssuanceAndVerificationTest {
 
         final var service = new JwtIssuanceService(
                 providerFor("https://teamcity.example.com"),
-                keyManager,
+                new JwtMinter(keyManager),
                 new OidcSettingsManager(tempDir),
                 mock(OidcConnectionsManager.class));
         return service
