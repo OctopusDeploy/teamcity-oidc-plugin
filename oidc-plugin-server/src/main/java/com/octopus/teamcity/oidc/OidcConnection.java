@@ -7,7 +7,7 @@ public record OidcConnection(@NotNull String id,
                              @NotNull String projectId,
                              @NotNull String displayName,
                              @NotNull IssuanceSettings settings,
-                             @NotNull String tokenVariableName) {
+                             @NotNull String tokenVariableName) implements IssuingConnection {
 
     public static @NotNull OidcConnection fromDescriptor(@NotNull final OAuthConnectionDescriptor descriptor,
                                                          @NotNull final String issuerUrl,

@@ -4,6 +4,7 @@ import jetbrains.buildServer.serverSide.SBuildServer;
 import jetbrains.buildServer.serverSide.SProject;
 import jetbrains.buildServer.serverSide.oauth.OAuthConnectionDescriptor;
 import jetbrains.buildServer.serverSide.oauth.OAuthConnectionsManager;
+import jetbrains.buildServer.serverSide.oauth.OAuthProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,7 +43,7 @@ public class OidcConnectionsManagerTest {
         lenient().when(buildServer.getRootUrl()).thenReturn("https://teamcity.example.com");
         final var issuerUrlProvider = new OidcIssuerUrlProvider(buildServer, new OidcSettingsManager(tempDir));
         final var settingsManager = new OidcSettingsManager(tempDir);
-        manager = new OidcConnectionsManager(teamcityOAuth, issuerUrlProvider, settingsManager);
+        manager = new OidcConnectionsManager(new ConnectionLookup(teamcityOAuth, issuerUrlProvider, settingsManager));
     }
 
     private OAuthConnectionDescriptor connection(final String id, final String projectId, final String name,
@@ -52,6 +53,9 @@ public class OidcConnectionsManagerTest {
         lenient().when(c.getProjectId()).thenReturn(projectId);
         lenient().when(c.getConnectionDisplayName()).thenReturn(name);
         lenient().when(c.getParameters()).thenReturn(params);
+        final var provider = mock(OAuthProvider.class);
+        lenient().when(provider.getType()).thenReturn(TYPE);
+        lenient().when(c.getOauthProvider()).thenReturn(provider);
         return c;
     }
 
