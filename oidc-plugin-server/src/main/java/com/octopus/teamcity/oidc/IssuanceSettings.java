@@ -61,14 +61,14 @@ public record IssuanceSettings(@NotNull String audience,
                 .filter(s -> !s.isBlank())
                 .collect(Collectors.toUnmodifiableSet());
         final var unknown = requested.stream()
-                .filter(s -> !JwtBuildFeature.SUBJECT_DIMENSIONS_ALLOWED_ON_CONNECTIONS.contains(s))
+                .filter(s -> !SubjectComposer.ALLOWED_ON_CONNECTIONS.contains(s))
                 .map(IssuanceSettings::sanitize)
                 .collect(Collectors.toUnmodifiableSet());
         if (!unknown.isEmpty()) {
             LOG.warning("JWT plugin: ignoring unrecognised subject dimensions: " + unknown);
         }
         return requested.stream()
-                .filter(JwtBuildFeature.SUBJECT_DIMENSIONS_ALLOWED_ON_CONNECTIONS::contains)
+                .filter(SubjectComposer.ALLOWED_ON_CONNECTIONS::contains)
                 .collect(Collectors.toUnmodifiableSet());
     }
 

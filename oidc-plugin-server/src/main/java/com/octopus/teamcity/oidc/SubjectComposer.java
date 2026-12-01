@@ -23,6 +23,9 @@ import java.util.Set;
  */
 final class SubjectComposer {
 
+    static final Set<String> ALLOWED_ON_BUILD_FEATURES = Set.of("branch", "trigger_type");
+    static final Set<String> ALLOWED_ON_CONNECTIONS = Set.of("branch", "trigger_type", "connection");
+
     private SubjectComposer() {
     }
 
@@ -52,6 +55,42 @@ final class SubjectComposer {
         if (dimensions.contains("trigger_type")) {
             sb.append(":trigger_type:").append(triggerType);
         }
+        return sb.toString();
+    }
+
+    /** The {@code sub} a configuration produces, with placeholders, for previews and descriptions. */
+    static @NotNull String template(@Nullable final String subjectDimensionsParam) {
+        return template(subjectDimensionsParam, "<connection_project_id>", "<connection_id>");
+    }
+
+    static @NotNull String template(@Nullable final String subjectDimensionsParam,
+                                  @NotNull final String connectionProjectId,
+                                  @NotNull final String connectionId) {
+        final var raw = subjectDimensionsParam == null ? "" : subjectDimensionsParam.trim();
+        final boolean includeBranch;
+        final boolean includeTriggerType;
+        final boolean includeConnection;
+        if (raw.isEmpty()) {
+            includeBranch = false;
+            includeTriggerType = false;
+            includeConnection = false;
+        } else {
+            final var dims = java.util.Arrays.asList(raw.split("\\s*,\\s*"));
+            includeBranch = dims.contains("branch");
+            includeTriggerType = dims.contains("trigger_type");
+            includeConnection = dims.contains("connection");
+        }
+        final var sb = new StringBuilder();
+        if (includeConnection) {
+            sb.append("connection_project:");
+            sb.append(connectionProjectId);
+            sb.append(":connection:");
+            sb.append(connectionId);
+            sb.append(":");
+        }
+        sb.append("project:<project_id>:build_type:<build_type_id>");
+        if (includeBranch) sb.append(":branch:<branch>");
+        if (includeTriggerType) sb.append(":trigger_type:<trigger_type>");
         return sb.toString();
     }
 }

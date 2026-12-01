@@ -12,8 +12,6 @@ public class JwtBuildFeature extends BuildFeature {
 
     static final String FEATURE_TYPE = "oidc-plugin";
 
-    public static final Set<String> SUBJECT_DIMENSIONS_ALLOWED_ON_BUILD_FEATURES = Set.of("branch", "trigger_type");
-    public static final Set<String> SUBJECT_DIMENSIONS_ALLOWED_ON_CONNECTIONS = Set.of("branch", "trigger_type", "connection");
 
     private static volatile OidcIssuerUrlProvider staticIssuerUrlProvider;
     private static volatile SBuildServer staticBuildServer;
@@ -185,7 +183,7 @@ public class JwtBuildFeature extends BuildFeature {
         final var conn = resolved.get();
         final var sb = new StringBuilder("connection: ").append(conn.displayName());
         // Build-specific IDs and runtime values aren't available here, so those segments stay as placeholders.
-        sb.append("\nsub: ").append(subjectTemplate(
+        sb.append("\nsub: ").append(SubjectComposer.template(
                 String.join(",", conn.settings().subjectDimensions()), conn.projectId(), conn.id()));
         sb.append("\naud: ").append(conn.settings().audience());
         // Variable name last, wrapped in % so it reads like the reference admins use.
@@ -201,7 +199,7 @@ public class JwtBuildFeature extends BuildFeature {
         // branch/trigger values aren't available here (no build context), but the template
         // matches what the consumer (e.g. Octopus) will see and helps admins differentiate
         // features with different subject scoping.
-        final var sb = new StringBuilder("sub: ").append(subjectTemplate(params.get("subject_dimensions")));
+        final var sb = new StringBuilder("sub: ").append(SubjectComposer.template(params.get("subject_dimensions")));
         if (audience != null && !audience.isBlank()) {
             sb.append("\naud: ").append(audience);
         }
@@ -227,41 +225,6 @@ public class JwtBuildFeature extends BuildFeature {
             if (resolved.isPresent()) return resolved;
         }
         return Optional.empty();
-    }
-
-    static String subjectTemplate(@Nullable final String subjectDimensionsParam) {
-        return subjectTemplate(subjectDimensionsParam, "<connection_project_id>", "<connection_id>");
-    }
-
-    static String subjectTemplate(@Nullable final String subjectDimensionsParam,
-                                  @NotNull final String connectionProjectId,
-                                  @NotNull final String connectionId) {
-        final var raw = subjectDimensionsParam == null ? "" : subjectDimensionsParam.trim();
-        final boolean includeBranch;
-        final boolean includeTriggerType;
-        final boolean includeConnection;
-        if (raw.isEmpty()) {
-            includeBranch = false;
-            includeTriggerType = false;
-            includeConnection = false;
-        } else {
-            final var dims = java.util.Arrays.asList(raw.split("\\s*,\\s*"));
-            includeBranch = dims.contains("branch");
-            includeTriggerType = dims.contains("trigger_type");
-            includeConnection = dims.contains("connection");
-        }
-        final var sb = new StringBuilder();
-        if (includeConnection) {
-            sb.append("connection_project:");
-            sb.append(connectionProjectId);
-            sb.append(":connection:");
-            sb.append(connectionId);
-            sb.append(":");
-        }
-        sb.append("project:<project_id>:build_type:<build_type_id>");
-        if (includeBranch) sb.append(":branch:<branch>");
-        if (includeTriggerType) sb.append(":trigger_type:<trigger_type>");
-        return sb.toString();
     }
 
     @Nullable
@@ -392,12 +355,12 @@ public class JwtBuildFeature extends BuildFeature {
         }
         final var unknown = Arrays.stream(subjectDimensions.split("\\s*,\\s*"))
                 .filter(s -> !s.isBlank())
-                .filter(s -> !SUBJECT_DIMENSIONS_ALLOWED_ON_BUILD_FEATURES.contains(s))
+                .filter(s -> !SubjectComposer.ALLOWED_ON_BUILD_FEATURES.contains(s))
                 .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
         if (!unknown.isEmpty()) {
             errors.add(new InvalidProperty("subject_dimensions",
                     "Unknown subject dimension(s): " + String.join(", ", unknown)
-                            + ". Allowed values: " + String.join(", ", SUBJECT_DIMENSIONS_ALLOWED_ON_BUILD_FEATURES)
+                            + ". Allowed values: " + String.join(", ", SubjectComposer.ALLOWED_ON_BUILD_FEATURES)
                             + ", or leave blank for no optional dimensions."));
         }
     }
