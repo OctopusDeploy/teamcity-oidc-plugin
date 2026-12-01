@@ -9,7 +9,7 @@ Just before a build is dispatched to an agent, TeamCity calls every registered `
 ```mermaid
 sequenceDiagram
     participant TC as TeamCity
-    participant Plugin as JwtBuildStartContext
+    participant Plugin as BuildCredentialsStartContext
     participant KM as JwtKeyManager
 
     TC->>Plugin: updateParameters(buildStartContext)

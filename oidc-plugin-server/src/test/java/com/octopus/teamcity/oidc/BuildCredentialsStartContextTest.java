@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-public class JwtBuildStartContextTest {
+public class BuildCredentialsStartContextTest {
 
     private static final String DEFAULT_HTTPS_ROOT = "https://localhost:8111";
 
@@ -43,17 +43,17 @@ public class JwtBuildStartContextTest {
         return new OidcIssuerUrlProvider(buildServerWithRootUrl(issuerUrl), new OidcSettingsManager(tempDir));
     }
 
-    /** Creates a JwtBuildStartContext using the given issuer URL. */
-    private JwtBuildStartContext newContext(final String issuerUrl) {
+    /** Creates a BuildCredentialsStartContext using the given issuer URL. */
+    private BuildCredentialsStartContext newContext(final String issuerUrl) {
         when(serverPaths.getPluginDataDirectory()).thenReturn(tempDir);
         final var keyManager = TestJwtKeyManagerFactory.create(serverPaths);
         final var service = new JwtIssuanceService(providerFor(issuerUrl), new JwtMinter(keyManager),
                 new OidcSettingsManager(tempDir), mock(OidcConnectionsManager.class));
-        return new JwtBuildStartContext(extensionHolder, service);
+        return new BuildCredentialsStartContext(extensionHolder, new BuildCredentialsService(java.util.List.of(service)));
     }
 
-    /** Creates a JwtBuildStartContext using the standard HTTPS root URL. */
-    private JwtBuildStartContext newContext() {
+    /** Creates a BuildCredentialsStartContext using the standard HTTPS root URL. */
+    private BuildCredentialsStartContext newContext() {
         return newContext(DEFAULT_HTTPS_ROOT);
     }
 
@@ -86,7 +86,7 @@ public class JwtBuildStartContextTest {
     }
 
     /** Runs the context and returns the parsed JWT, asserting exactly one token was issued. */
-    private SignedJWT runAndParseToken(final JwtBuildStartContext context) throws Exception {
+    private SignedJWT runAndParseToken(final BuildCredentialsStartContext context) throws Exception {
         final var captor = ArgumentCaptor.forClass(String.class);
         context.updateParameters(buildStartContext);
         verify(buildStartContext).addSharedParameter(eq("jwt.token"), captor.capture());

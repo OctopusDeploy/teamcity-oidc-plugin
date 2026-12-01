@@ -218,10 +218,10 @@ public class JwtIssuanceAndVerificationTest {
                 new OidcSettingsManager(tempDir),
                 mock(OidcConnectionsManager.class));
         return service
-                .tokensFor(runningBuild)
+                .issue(runningBuild).secrets()
                 .values().stream()
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("tokensFor returned no token"));
+                .orElseThrow(() -> new AssertionError("issue returned no token"));
     }
 
     private JWKSet getJwks() {

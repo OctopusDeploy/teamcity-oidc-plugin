@@ -12,31 +12,31 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-public class JwtBuildParametersProviderTest {
+public class BuildCredentialsParametersProviderTest {
 
     @Mock ExtensionHolder extensionHolder;
     @Mock SBuild build;
 
     @Test
     public void returnsEmptyMapInRealBuildMode() {
-        final var provider = new JwtBuildParametersProvider(extensionHolder, mock(JwtIssuanceService.class));
+        final var provider = new BuildCredentialsParametersProvider(extensionHolder, mock(BuildCredentialsService.class));
         assertThat(provider.getParameters(build, false)).isEmpty();
     }
 
     @Test
     public void returnsEmptyMapInEmulationModeWhenNoVariables() {
-        final var issuanceService = mock(JwtIssuanceService.class);
-        when(issuanceService.variableNamesFor(build)).thenReturn(java.util.Set.of());
-        final var provider = new JwtBuildParametersProvider(extensionHolder, issuanceService);
+        final var service = mock(BuildCredentialsService.class);
+        when(service.parameterNamesFor(build)).thenReturn(java.util.Set.of());
+        final var provider = new BuildCredentialsParametersProvider(extensionHolder, service);
         assertThat(provider.getParameters(build, true)).isEmpty();
     }
 
     @Test
     public void returnsPlaceholderPerVariableInEmulationMode() {
-        final var issuanceService = mock(JwtIssuanceService.class);
-        when(issuanceService.variableNamesFor(build))
+        final var service = mock(BuildCredentialsService.class);
+        when(service.parameterNamesFor(build))
                 .thenReturn(new java.util.LinkedHashSet<>(java.util.List.of("jwt.token", "second.token")));
-        final var provider = new JwtBuildParametersProvider(extensionHolder, issuanceService);
+        final var provider = new BuildCredentialsParametersProvider(extensionHolder, service);
         assertThat(provider.getParameters(build, true))
                 .containsOnly(org.assertj.core.api.Assertions.entry("jwt.token", ""),
                               org.assertj.core.api.Assertions.entry("second.token", ""));
@@ -44,19 +44,19 @@ public class JwtBuildParametersProviderTest {
 
     @Test
     public void advertisesEachVariableAsAvailableOnAgent() {
-        final var issuanceService = mock(JwtIssuanceService.class);
-        when(issuanceService.variableNamesFor(build))
+        final var service = mock(BuildCredentialsService.class);
+        when(service.parameterNamesFor(build))
                 .thenReturn(new java.util.LinkedHashSet<>(java.util.List.of("jwt.token", "second.token")));
-        final var provider = new JwtBuildParametersProvider(extensionHolder, issuanceService);
+        final var provider = new BuildCredentialsParametersProvider(extensionHolder, service);
         assertThat(provider.getParametersAvailableOnAgent(build))
                 .containsExactly("jwt.token", "second.token");
     }
 
     @Test
     public void doesNotAdvertiseAnyVariableWhenNoFeatures() {
-        final var issuanceService = mock(JwtIssuanceService.class);
-        when(issuanceService.variableNamesFor(build)).thenReturn(java.util.Set.of());
-        final var provider = new JwtBuildParametersProvider(extensionHolder, issuanceService);
+        final var service = mock(BuildCredentialsService.class);
+        when(service.parameterNamesFor(build)).thenReturn(java.util.Set.of());
+        final var provider = new BuildCredentialsParametersProvider(extensionHolder, service);
         assertThat(provider.getParametersAvailableOnAgent(build)).isEmpty();
     }
 }

@@ -13,19 +13,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Issues one JWT per build feature, keyed by each feature's effective variable name, cached per build.
- *
- * <p>We have a separate service, as the {@code PasswordsBuildStartContextProcessor}
- * runs before our {@link JwtBuildStartContext} does, and queries every {@code PasswordsProvider}
- * (including {@link JwtPasswordsProvider}) to assemble the agent's masking set. By having both
- * the password provider and the build-start-context processor route through this service, the
- * same JWT value lands in both the masking set and the {@code jwt.token} shared parameter —
- * regardless of which extension runs first.
+ * Issues one JWT per OIDC Identity Token build feature on a build, keyed by each feature's
+ * effective variable name. {@link BuildCredentialsService} caches the result per build.
  */
 public class JwtIssuanceService implements BuildCredentialsHandler {
     private static final Logger LOG = Logger.getLogger(JwtIssuanceService.class.getName());
@@ -35,8 +28,6 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
     private final OidcSettingsManager oidcSettingsManager;
     private final OidcConnectionsManager connectionsManager;
 
-    private final ConcurrentHashMap<Long, Map<String, String>> tokensByBuildId = new ConcurrentHashMap<>();
-
     public JwtIssuanceService(@NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                               @NotNull final JwtMinter minter,
                               @NotNull final OidcSettingsManager oidcSettingsManager,
@@ -45,16 +36,6 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
         this.minter = minter;
         this.oidcSettingsManager = oidcSettingsManager;
         this.connectionsManager = connectionsManager;
-    }
-
-    /**
-     * The JWTs for this build, keyed by the build variable each is emitted into — one per OIDC
-     * build feature. Issued once then cached; empty when there is no feature or the issuer URL
-     * is not HTTPS. Throws (failing the build) if signing fails or a referenced connection is
-     * missing.
-     */
-    public @NotNull Map<String, String> tokensFor(@NotNull final SBuild build) {
-        return tokensByBuildId.computeIfAbsent(build.getBuildId(), id -> issue(build).secrets());
     }
 
     @Override
@@ -79,23 +60,6 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
             return BuildCredentials.none();
         }
         return new BuildCredentials(issueTokens(build, issuerUrl), Map.of());
-    }
-
-    /**
-     * The variable names all of the build's features emit, without issuing tokens or checking
-     * HTTPS — used to advertise parameter availability (emulation mode, agent-available list).
-     */
-    public @NotNull Set<String> variableNamesFor(@NotNull final SBuild build) {
-        final var project = build.getBuildType() == null ? null : build.getBuildType().getProject();
-        final var names = new LinkedHashSet<String>();
-        for (final var descriptor : build.getBuildFeaturesOfType(JwtBuildFeature.FEATURE_TYPE)) {
-            names.add(TokenVariableNameResolver.resolve(descriptor.getParameters(), connectionsManager, project));
-        }
-        return names;
-    }
-
-    public void evict(final long buildId) {
-        tokensByBuildId.remove(buildId);
     }
 
     private Map<String, String> issueTokens(final SBuild build, final String issuerUrl) {

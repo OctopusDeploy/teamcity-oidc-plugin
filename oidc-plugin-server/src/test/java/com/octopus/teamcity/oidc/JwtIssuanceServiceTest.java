@@ -60,43 +60,27 @@ public class JwtIssuanceServiceTest {
     @Test
     public void returnsEmptyWhenBuildHasNoJwtFeature() {
         when(runningBuild.getBuildFeaturesOfType("oidc-plugin")).thenReturn(Collections.emptyList());
-        assertThat(service.tokensFor(runningBuild)).isEmpty();
+        assertThat(service.issue(runningBuild).secrets()).isEmpty();
     }
 
     @Test
-    public void issuesOneTokenUnderDefaultVariableNameAndCachesPerBuildId() {
+    public void issuesOneTokenUnderDefaultVariableName() {
         enableFeature();
         when(runningBuild.getBuildId()).thenReturn(42L);
 
-        final var first = service.tokensFor(runningBuild);
-        final var second = service.tokensFor(runningBuild);
-
-        assertThat(first).containsOnlyKeys("jwt.token");
-        assertThat(second).isEqualTo(first); // cached: identical token value
+        assertThat(service.issue(runningBuild).secrets()).containsOnlyKeys("jwt.token");
     }
 
     @Test
     public void differentBuildsGetDifferentTokens() {
         enableFeature();
         when(runningBuild.getBuildId()).thenReturn(42L);
-        final var firstBuildToken = service.tokensFor(runningBuild).get("jwt.token");
+        final var firstBuildToken = service.issue(runningBuild).secrets().get("jwt.token");
 
         when(runningBuild.getBuildId()).thenReturn(43L);
-        final var secondBuildToken = service.tokensFor(runningBuild).get("jwt.token");
+        final var secondBuildToken = service.issue(runningBuild).secrets().get("jwt.token");
 
         assertThat(secondBuildToken).isNotEqualTo(firstBuildToken);
-    }
-
-    @Test
-    public void evictDropsCachedTokenSoNextCallIssuesAFreshOne() {
-        enableFeature();
-        when(runningBuild.getBuildId()).thenReturn(42L);
-
-        final var first = service.tokensFor(runningBuild).get("jwt.token");
-        service.evict(42L);
-        final var second = service.tokensFor(runningBuild).get("jwt.token");
-
-        assertThat(second).isNotEqualTo(first);
     }
 
     @Test
@@ -113,7 +97,7 @@ public class JwtIssuanceServiceTest {
                 new OidcSettingsManager(tempDir),
                 mock(OidcConnectionsManager.class));
 
-        assertThat(insecureService.tokensFor(runningBuild)).isEmpty();
+        assertThat(insecureService.issue(runningBuild).secrets()).isEmpty();
     }
 
     @Test
@@ -130,7 +114,7 @@ public class JwtIssuanceServiceTest {
                 new OidcConnection(CONNECTION_ID, CONNECTION_PROJECT_ID, "Test",
                         new IssuanceSettings("api://from-connection", 15, "ES256", java.util.Set.of()), "conn.token")));
 
-        final var tokens = service.tokensFor(runningBuild);
+        final var tokens = service.issue(runningBuild).secrets();
 
         assertThat(tokens).containsOnlyKeys("conn.token");
         final var parsed = com.nimbusds.jwt.SignedJWT.parse(tokens.get("conn.token")).getJWTClaimsSet();
@@ -141,14 +125,13 @@ public class JwtIssuanceServiceTest {
     public void throwsWhenConnectionIdReferencesMissingConnection() {
         when(runningBuild.getBuildFeaturesOfType("oidc-plugin")).thenReturn(List.of(featureDescriptor));
         when(featureDescriptor.getParameters()).thenReturn(Map.of("connection_id", "missing"));
-        when(runningBuild.getBuildId()).thenReturn(43L);
         final var project = mock(jetbrains.buildServer.serverSide.SProject.class);
         final var buildType = mock(jetbrains.buildServer.serverSide.SBuildType.class);
         when(runningBuild.getBuildType()).thenReturn(buildType);
         when(buildType.getProject()).thenReturn(project);
         when(connectionsManager.resolve(project, "missing")).thenReturn(java.util.Optional.empty());
 
-        assertThatThrownBy(() -> service.tokensFor(runningBuild))
+        assertThatThrownBy(() -> service.issue(runningBuild).secrets())
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("connection 'missing' could not be found");
     }
@@ -159,7 +142,7 @@ public class JwtIssuanceServiceTest {
         when(featureDescriptor.getParameters()).thenReturn(Map.of("audience", "api://inline"));
         when(runningBuild.getBuildId()).thenReturn(44L);
 
-        final var tokens = service.tokensFor(runningBuild);
+        final var tokens = service.issue(runningBuild).secrets();
 
         assertThat(tokens).containsOnlyKeys("jwt.token");
         final var parsed = com.nimbusds.jwt.SignedJWT.parse(tokens.get("jwt.token")).getJWTClaimsSet();
@@ -176,7 +159,7 @@ public class JwtIssuanceServiceTest {
         when(runningBuild.getBuildId()).thenReturn(50L);
         when(runningBuild.getTriggeredBy()).thenReturn(mock(TriggeredBy.class));
 
-        final var tokens = service.tokensFor(runningBuild);
+        final var tokens = service.issue(runningBuild).secrets();
 
         assertThat(tokens).containsOnlyKeys("jwt.token", "second.token");
         assertThat(com.nimbusds.jwt.SignedJWT.parse(tokens.get("jwt.token")).getJWTClaimsSet().getAudience())
@@ -195,22 +178,11 @@ public class JwtIssuanceServiceTest {
         when(runningBuild.getBuildId()).thenReturn(51L);
         when(runningBuild.getTriggeredBy()).thenReturn(mock(TriggeredBy.class));
 
-        final var tokens = service.tokensFor(runningBuild);
+        final var tokens = service.issue(runningBuild).secrets();
 
         assertThat(tokens).containsOnlyKeys("jwt.token");
         assertThat(com.nimbusds.jwt.SignedJWT.parse(tokens.get("jwt.token")).getJWTClaimsSet().getAudience())
                 .containsExactly("api://first");
-    }
-
-    @Test
-    public void variableNamesForReturnsEffectiveNamesWithoutIssuing() {
-        final var f1 = mock(SBuildFeatureDescriptor.class);
-        final var f2 = mock(SBuildFeatureDescriptor.class);
-        when(f1.getParameters()).thenReturn(Map.of());
-        when(f2.getParameters()).thenReturn(Map.of("token_variable_name", "second.token"));
-        when(runningBuild.getBuildFeaturesOfType("oidc-plugin")).thenReturn(List.of(f1, f2));
-
-        assertThat(service.variableNamesFor(runningBuild)).containsExactly("jwt.token", "second.token");
     }
 
     @Test
@@ -228,7 +200,7 @@ public class JwtIssuanceServiceTest {
                         new IssuanceSettings("api://from-connection", 15, "ES256", java.util.Set.of()), "conn.token")));
 
         final var parsed = com.nimbusds.jwt.SignedJWT.parse(
-                service.tokensFor(runningBuild).get("conn.token")).getJWTClaimsSet();
+                service.issue(runningBuild).secrets().get("conn.token")).getJWTClaimsSet();
 
         // TTL comes from the feature (5), audience still from the connection.
         assertThat(Duration.between(parsed.getIssueTime().toInstant(), parsed.getExpirationTime().toInstant()).toMinutes())
@@ -251,7 +223,7 @@ public class JwtIssuanceServiceTest {
                         new IssuanceSettings("api://from-connection", 15, "RS256", java.util.Set.of()), "conn.token")));
 
         final var parsed = com.nimbusds.jwt.SignedJWT.parse(
-                service.tokensFor(runningBuild).get("conn.token")).getJWTClaimsSet();
+                service.issue(runningBuild).secrets().get("conn.token")).getJWTClaimsSet();
 
         assertThat(Duration.between(parsed.getIssueTime().toInstant(), parsed.getExpirationTime().toInstant()).toMinutes())
                 .isEqualTo(15);
@@ -272,7 +244,7 @@ public class JwtIssuanceServiceTest {
                 new OidcConnection(CONNECTION_ID, CONNECTION_PROJECT_ID, "Test",
                         new IssuanceSettings("api://from-connection", 15, "ES256", java.util.Set.of()), "conn.token")));
 
-        final var signed = com.nimbusds.jwt.SignedJWT.parse(service.tokensFor(runningBuild).get("conn.token"));
+        final var signed = com.nimbusds.jwt.SignedJWT.parse(service.issue(runningBuild).secrets().get("conn.token"));
 
         // audience ignores the feature's value; algorithm header is the connection's ES256.
         assertThat(signed.getJWTClaimsSet().getAudience()).containsExactly("api://from-connection");
@@ -294,7 +266,7 @@ public class JwtIssuanceServiceTest {
                         new IssuanceSettings("api://from-connection", 15, "RS256", java.util.Set.of()), "conn.token")));
 
         final var parsed = com.nimbusds.jwt.SignedJWT.parse(
-                service.tokensFor(runningBuild).get("conn.token")).getJWTClaimsSet();
+                service.issue(runningBuild).secrets().get("conn.token")).getJWTClaimsSet();
 
         assertThat(Duration.between(parsed.getIssueTime().toInstant(), parsed.getExpirationTime().toInstant()).toMinutes())
                 .isEqualTo(15);
@@ -315,7 +287,7 @@ public class JwtIssuanceServiceTest {
                         new IssuanceSettings("api://from-connection", 15, "RS256", java.util.Set.of()), "conn.token")));
 
         final var parsed = com.nimbusds.jwt.SignedJWT.parse(
-                service.tokensFor(runningBuild).get("conn.token")).getJWTClaimsSet();
+                service.issue(runningBuild).secrets().get("conn.token")).getJWTClaimsSet();
 
         assertThat(Duration.between(parsed.getIssueTime().toInstant(), parsed.getExpirationTime().toInstant()).toMinutes())
                 .isEqualTo(OidcSettings.DEFAULT_MAX_TOKEN_LIFETIME_MINUTES);
@@ -340,7 +312,7 @@ public class JwtIssuanceServiceTest {
     public void connectionDimensionPrependsOwningProjectAndConnectionId() throws Exception {
         enableConnectionFeature(java.util.Set.of("connection"));
 
-        final var token = service.tokensFor(runningBuild).get("conn.token");
+        final var token = service.issue(runningBuild).secrets().get("conn.token");
 
         assertThat(com.nimbusds.jwt.SignedJWT.parse(token).getJWTClaimsSet().getSubject())
                 .isEqualTo("connection_project:" + CONNECTION_PROJECT_ID + ":connection:" + CONNECTION_ID
@@ -351,7 +323,7 @@ public class JwtIssuanceServiceTest {
     public void connectionDimensionComesBeforeOtherDimensions() throws Exception {
         enableConnectionFeature(java.util.Set.of("connection", "trigger_type"));
 
-        final var token = service.tokensFor(runningBuild).get("conn.token");
+        final var token = service.issue(runningBuild).secrets().get("conn.token");
 
         assertThat(com.nimbusds.jwt.SignedJWT.parse(token).getJWTClaimsSet().getSubject())
                 .startsWith("connection_project:" + CONNECTION_PROJECT_ID + ":connection:" + CONNECTION_ID
@@ -362,7 +334,7 @@ public class JwtIssuanceServiceTest {
     public void connectionSegmentsOmittedWhenDimensionNotEnabled() throws Exception {
         enableConnectionFeature(java.util.Set.of());
 
-        final var token = service.tokensFor(runningBuild).get("conn.token");
+        final var token = service.issue(runningBuild).secrets().get("conn.token");
 
         assertThat(com.nimbusds.jwt.SignedJWT.parse(token).getJWTClaimsSet().getSubject())
                 .isEqualTo("project:project812:build_type:bt9031");

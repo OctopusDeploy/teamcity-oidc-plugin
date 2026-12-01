@@ -51,10 +51,10 @@ public class AlgorithmChoiceTest {
         return new OidcIssuerUrlProvider(buildServerWithRootUrl(issuerUrl), new OidcSettingsManager(tempDir));
     }
 
-    private JwtBuildStartContext buildContext() {
+    private BuildCredentialsStartContext buildContext() {
         final var service = new JwtIssuanceService(providerFor("https://localhost:8111"),
                 new JwtMinter(keyManager), new OidcSettingsManager(tempDir), mock(OidcConnectionsManager.class));
-        final var context = new JwtBuildStartContext(extensionHolder, service);
+        final var context = new BuildCredentialsStartContext(extensionHolder, new BuildCredentialsService(java.util.List.of(service)));
         when(buildStartContext.getBuild()).thenReturn(runningBuild);
         when(runningBuild.getBuildFeaturesOfType("oidc-plugin")).thenReturn(List.of(featureDescriptor));
         final var triggeredBy = mock(TriggeredBy.class);

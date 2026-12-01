@@ -221,7 +221,7 @@ public class OidcFlowIT {
      *   1. JWKS contains at least one key — the plugin has generated key material.
      *   2. The OIDC discovery issuer equals TC_HTTPS_BASE — this calls buildServer.getRootUrl()
      *      directly through the plugin's own code path, which is the same call made at build time
-     *      in JwtBuildStartContext.updateParameters(). Waiting here ensures the root URL change
+     *      in BuildCredentialsStartContext.updateParameters(). Waiting here ensures the root URL change
      *      has fully propagated through TC's internals, not just been committed to the REST API.
      */
     private static void waitForPluginReady() throws Exception {
@@ -507,7 +507,7 @@ public class OidcFlowIT {
     }
 
     private static String extractJwtFromBuild(final String buildId) throws Exception {
-        // jwt.token is masked in resulting-properties via JwtPasswordsProvider.
+        // jwt.token is masked in resulting-properties via BuildCredentialsPasswordsProvider.
         // The build step writes it to jwt.txt; we download that artifact instead.
         final var response = tcHttp.send(
                 java.net.http.HttpRequest.newBuilder()
