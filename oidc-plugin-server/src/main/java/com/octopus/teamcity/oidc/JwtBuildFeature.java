@@ -19,16 +19,19 @@ public class JwtBuildFeature extends BuildFeature {
     private final OidcIssuerUrlProvider issuerUrlProvider;
     private final OidcSettingsManager oidcSettingsManager;
     private final OidcConnectionsManager oidcConnectionsManager;
+    private final BuildCredentialsService credentialsService;
 
     public JwtBuildFeature(@NotNull final PluginDescriptor pluginDescriptor,
                            @NotNull final SBuildServer buildServer,
                            @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                            @NotNull final OidcSettingsManager oidcSettingsManager,
-                           @NotNull final OidcConnectionsManager oidcConnectionsManager) {
+                           @NotNull final OidcConnectionsManager oidcConnectionsManager,
+                           @NotNull final BuildCredentialsService credentialsService) {
         this.pluginDescriptor = pluginDescriptor;
         this.issuerUrlProvider = issuerUrlProvider;
         this.oidcSettingsManager = oidcSettingsManager;
         this.oidcConnectionsManager = oidcConnectionsManager;
+        this.credentialsService = credentialsService;
         staticBuildServer = buildServer;
         staticOidcConnectionsManager = oidcConnectionsManager;
     }
@@ -191,7 +194,7 @@ public class JwtBuildFeature extends BuildFeature {
         }
     }
 
-    /** Rejects saving if another feature on this build config already emits the same variable. */
+    /** Rejects saving if another feature on this build config, of any type, already emits the same variable. */
     private void validateVariableNameIsUnique(@Nullable final SBuildType bt,
                                               @NotNull final java.util.Map<String, String> params,
                                               @NotNull final Collection<InvalidProperty> errors) {
@@ -203,17 +206,10 @@ public class JwtBuildFeature extends BuildFeature {
         // against its own still-persisted copy.
         final var selfFeatureId = params.remove("self_feature_id");
         final var candidateName = TokenVariableNameResolver.resolve(params, oidcConnectionsManager, bt.getProject());
-        for (final var sibling : bt.getBuildFeaturesOfType(FEATURE_TYPE)) {
-            if (sibling.getId().equals(selfFeatureId)) {
-                continue;
-            }
-            if (TokenVariableNameResolver.resolve(sibling.getParameters(), oidcConnectionsManager, bt.getProject()).equals(candidateName)) {
+        credentialsService.firstClash(bt, java.util.Set.of(candidateName), selfFeatureId).ifPresent(name ->
                 errors.add(new InvalidProperty("token_variable_name",
                         "Another OIDC build feature on this build configuration already emits the "
-                                + "variable '" + candidateName + "'. Set a different variable name."));
-                return;
-            }
-        }
+                                + "variable '" + name + "'. Set a different variable name.")));
     }
 
     /** Validates the inline token lifetime used when no connection is selected. */
