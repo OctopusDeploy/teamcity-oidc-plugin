@@ -32,7 +32,7 @@ final class SubjectComposer {
      * @param triggerType appended when the {@code trigger_type} dimension is set
      */
     static @NotNull String compose(@NotNull final Set<String> dimensions,
-                                   @NotNull final Optional<OidcConnection> connection,
+                                   @NotNull final Optional<ConnectionIdentity> connection,
                                    @NotNull final String projectId,
                                    @Nullable final String buildTypeId,
                                    @NotNull final String branchName,

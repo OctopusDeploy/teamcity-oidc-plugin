@@ -256,7 +256,7 @@ public class JwtTestController extends BaseController {
                                @NotNull final String buildTypeId) throws TestStepException {
         final Optional<OidcConnection> connection = resolveConnection(project, connectionId);
         final Set<String> dimensions = connection.map(c -> c.settings().subjectDimensions()).orElse(Set.of());
-        return SubjectComposer.compose(dimensions, connection, projectId, buildTypeId, "", null);
+        return SubjectComposer.compose(dimensions, connection.map(OidcConnection::identity), projectId, buildTypeId, "", null);
     }
 
     private Optional<OidcConnection> resolveConnection(@NotNull final SProject project, @Nullable final String connectionId)

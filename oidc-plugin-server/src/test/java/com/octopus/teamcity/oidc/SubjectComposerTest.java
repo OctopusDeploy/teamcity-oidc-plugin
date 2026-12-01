@@ -9,8 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SubjectComposerTest {
 
-    private static final OidcConnection CONNECTION = new OidcConnection("conn1", "project3", "Octopus",
-            new IssuanceSettings("api://octopus", 10, "RS256", Set.of()), "jwt.token");
+    private static final ConnectionIdentity CONNECTION = new ConnectionIdentity("conn1", "project3");
 
     @Test
     void projectAndBuildTypeAreAlwaysPresent() {
@@ -46,5 +45,12 @@ class SubjectComposerTest {
     void emptyBranchIsOmitted() {
         assertThat(SubjectComposer.compose(Set.of("branch"), Optional.empty(), "project7", "bt42", "", "user"))
                 .isEqualTo("project:project7:build_type:bt42");
+    }
+
+    @Test
+    void connectionPrefixUsesTheIdentitysProjectAndId() {
+        assertThat(SubjectComposer.compose(Set.of("connection"),
+                Optional.of(new ConnectionIdentity("octopus-oidc", "project3")), "project7", "bt42", "", "user"))
+                .isEqualTo("connection_project:project3:connection:octopus-oidc:project:project7:build_type:bt42");
     }
 }

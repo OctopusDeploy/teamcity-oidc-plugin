@@ -19,4 +19,8 @@ public record OidcConnection(@NotNull String id,
                 IssuanceSettings.fromBuildFeatureParams(descriptor.getParameters(), issuerUrl, maxTtlMinutes),
                 descriptor.getParameters().getOrDefault("token_variable_name", ""));
     }
+
+    public @NotNull ConnectionIdentity identity() {
+        return new ConnectionIdentity(id, projectId);
+    }
 }
