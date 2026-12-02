@@ -45,7 +45,7 @@ public class JwtIssuanceServiceTest {
         lenient().when(server.getRootUrl()).thenReturn("https://teamcity.example.com");
         service = new JwtIssuanceService(
                 new OidcIssuerUrlProvider(server, new OidcSettingsManager(tempDir)),
-                keyManager,
+                new JwtMinter(keyManager),
                 new OidcSettingsManager(tempDir),
                 connectionsManager);
     }
@@ -109,7 +109,7 @@ public class JwtIssuanceServiceTest {
         when(server.getRootUrl()).thenReturn("http://teamcity.example.com");
         final var insecureService = new JwtIssuanceService(
                 new OidcIssuerUrlProvider(server, new OidcSettingsManager(tempDir)),
-                keyManager,
+                new JwtMinter(keyManager),
                 new OidcSettingsManager(tempDir),
                 mock(OidcConnectionsManager.class));
 

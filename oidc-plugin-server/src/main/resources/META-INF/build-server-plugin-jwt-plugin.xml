@@ -4,6 +4,7 @@
        xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-3.0.xsd"
        default-autowire="constructor">
     <bean id="jwtKeyManager" class="com.octopus.teamcity.oidc.JwtKeyManager"/>
+    <bean id="jwtMinter" class="com.octopus.teamcity.oidc.JwtMinter"/>
     <bean id="jwtKeyManagerServerLifecycle" class="com.octopus.teamcity.oidc.JwtKeyManagerServerLifecycle"/>
     <bean id="rotationSettingsManager"
           factory-bean="jwtKeyManager"
@@ -21,6 +22,7 @@
     <bean id="jwtPasswordsProvider" class="com.octopus.teamcity.oidc.JwtPasswordsProvider" init-method="register" />
     <bean id="jwtBuildParametersProvider" class="com.octopus.teamcity.oidc.JwtBuildParametersProvider" init-method="register" />
     <bean id="jwtBuildFeatureAdminPage" class="com.octopus.teamcity.oidc.JwtBuildFeatureAdminPage"/>
+    <bean id="outboundAddressGuard" class="com.octopus.teamcity.oidc.OutboundAddressGuard"/>
     <bean id="jwtTestController" class="com.octopus.teamcity.oidc.JwtTestController" destroy-method="destroy"/>
     <bean id="keyRotationController" class="com.octopus.teamcity.oidc.KeyRotationController"/>
     <bean id="rotationSettingsController" class="com.octopus.teamcity.oidc.RotationSettingsController"/>

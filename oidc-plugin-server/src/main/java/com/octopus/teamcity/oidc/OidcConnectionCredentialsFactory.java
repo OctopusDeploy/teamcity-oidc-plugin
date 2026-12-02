@@ -1,7 +1,6 @@
 package com.octopus.teamcity.oidc;
 
 import com.nimbusds.jose.JOSEException;
-import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import jetbrains.buildServer.ExtensionHolder;
 import jetbrains.buildServer.serverSide.ProjectManager;
@@ -19,8 +18,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Date;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -54,20 +51,20 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
 
     private final ExtensionHolder extensionHolder;
     private final OidcConnectionsManager connectionsManager;
-    private final JwtKeyManager keyManager;
+    private final JwtMinter minter;
     private final OidcIssuerUrlProvider issuerUrlProvider;
     private final ProjectManager projectManager;
     private final SecurityContext securityContext;
 
     public OidcConnectionCredentialsFactory(@NotNull final ExtensionHolder extensionHolder,
                                             @NotNull final OidcConnectionsManager connectionsManager,
-                                            @NotNull final JwtKeyManager keyManager,
+                                            @NotNull final JwtMinter minter,
                                             @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                                             @NotNull final ProjectManager projectManager,
                                             @NotNull final SecurityContext securityContext) {
         this.extensionHolder = extensionHolder;
         this.connectionsManager = connectionsManager;
-        this.keyManager = keyManager;
+        this.minter = minter;
         this.issuerUrlProvider = issuerUrlProvider;
         this.projectManager = projectManager;
         this.securityContext = securityContext;
@@ -128,7 +125,11 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
                 scope.getProjectId(), buildType.map(SBuildType::getInternalId).orElse(null), "", TRIGGER_TYPE);
         final var issuedAt = Instant.now();
         final var expiry = issuedAt.plus(TTL_MINUTES, ChronoUnit.MINUTES);
-        final var signed = sign(claims(subject, settings, issuerUrl, scope, buildType, issuedAt, expiry), settings);
+        final var context = new JwtContext(subject, UUID.randomUUID().toString(),
+                scope.getExternalId(), scope.getProjectId(),
+                buildType.map(bt -> new JwtContext.BuildTypeIds(bt.getExternalId(), bt.getInternalId())).orElse(null),
+                TRIGGER_TYPE, "");
+        final var signed = mint(settings.withTtlMinutes(TTL_MINUTES), issuerUrl, context, issuedAt);
         LOG.info("JWT plugin: issued an edit-time OIDC token to " + callerName()
                 + " for connection '" + sanitize(connection.id()) + "' (sub=" + sanitize(subject)
                 + ", aud=" + sanitize(settings.audience()) + ", kid=" + signed.getHeader().getKeyID() + ")");
@@ -199,34 +200,12 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
         return issuerUrl;
     }
 
-    private static @NotNull JWTClaimsSet claims(@NotNull final String subject,
-                                                @NotNull final IssuanceSettings settings,
-                                                @NotNull final String issuerUrl,
-                                                @NotNull final SProject scope,
-                                                @NotNull final Optional<SBuildType> buildType,
-                                                @NotNull final Instant issuedAt,
-                                                @NotNull final Instant expiry) {
-        final var claims = new JWTClaimsSet.Builder()
-                .jwtID(UUID.randomUUID().toString())
-                .subject(subject)
-                .audience(List.of(settings.audience()))
-                .issuer(issuerUrl)
-                .issueTime(Date.from(issuedAt))
-                .notBeforeTime(Date.from(issuedAt))
-                .expirationTime(Date.from(expiry))
-                .claim("project_external_id", scope.getExternalId())
-                .claim("project_internal_id", scope.getProjectId())
-                .claim("trigger_type", TRIGGER_TYPE);
-        buildType.ifPresent(configuration -> claims
-                .claim("build_type_external_id", configuration.getExternalId())
-                .claim("build_type_internal_id", configuration.getInternalId()));
-        return claims.build();
-    }
-
-    private @NotNull SignedJWT sign(@NotNull final JWTClaimsSet claims, @NotNull final IssuanceSettings settings)
-            throws ConnectionCredentialsException {
+    private @NotNull SignedJWT mint(@NotNull final IssuanceSettings settings,
+                                    @NotNull final String issuerUrl,
+                                    @NotNull final JwtContext context,
+                                    @NotNull final Instant issuedAt) throws ConnectionCredentialsException {
         try {
-            return keyManager.sign(claims, settings.signingAlgorithm());
+            return minter.mint(settings, issuerUrl, context, issuedAt);
         } catch (final JOSEException | RuntimeException e) {
             LOG.log(Level.SEVERE, "JWT plugin: signing an edit-time OIDC token failed", e);
             throw new ConnectionCredentialsException(
