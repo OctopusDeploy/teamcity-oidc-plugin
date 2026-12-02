@@ -8,7 +8,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -73,10 +72,9 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
                     : connectionsManager.resolve(build.getBuildType().getProject(), connectionId);
             final var variableName = TokenVariableNameResolver.resolve(params, connection);
             if (result.containsKey(variableName)) {
-                LOG.warning("JWT plugin: duplicate token variable name '" + sanitize(variableName)
-                        + "' across OIDC build features for build " + build.getBuildId()
-                        + "; keeping the first and skipping the duplicate.");
-                continue;
+                throw new IllegalStateException("JWT plugin: two OIDC Identity Token build features emit the "
+                        + "variable '" + sanitize(variableName) + "'. Edit the build features so each emits a "
+                        + "different variable name.");
             }
             if (!connectionId.isBlank() && connection.isEmpty()) {
                 throw new RuntimeException("JWT plugin: OIDC Identity Token connection '"

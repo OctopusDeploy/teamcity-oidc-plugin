@@ -169,20 +169,18 @@ public class JwtIssuanceServiceTest {
     }
 
     @Test
-    public void duplicateVariableNamesKeepFirstTokenAndSkipRest() throws Exception {
+    public void duplicateVariableNamesFailTheBuild() {
         final var f1 = mock(SBuildFeatureDescriptor.class);
         final var f2 = mock(SBuildFeatureDescriptor.class);
         when(f1.getParameters()).thenReturn(Map.of("audience", "api://first"));
         when(f2.getParameters()).thenReturn(Map.of("audience", "api://second")); // both resolve to jwt.token
         when(runningBuild.getBuildFeaturesOfType("oidc-plugin")).thenReturn(List.of(f1, f2));
-        when(runningBuild.getBuildId()).thenReturn(51L);
-        when(runningBuild.getTriggeredBy()).thenReturn(mock(TriggeredBy.class));
+        lenient().when(runningBuild.getBuildId()).thenReturn(51L);
+        lenient().when(runningBuild.getTriggeredBy()).thenReturn(mock(TriggeredBy.class));
 
-        final var tokens = service.issue(runningBuild).secrets();
-
-        assertThat(tokens).containsOnlyKeys("jwt.token");
-        assertThat(com.nimbusds.jwt.SignedJWT.parse(tokens.get("jwt.token")).getJWTClaimsSet().getAudience())
-                .containsExactly("api://first");
+        assertThatThrownBy(() -> service.issue(runningBuild))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'jwt.token'");
     }
 
     @Test
