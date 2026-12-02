@@ -3,6 +3,7 @@ package com.octopus.teamcity.oidc;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
 
@@ -58,7 +59,11 @@ final class SubjectComposer {
         return sb.toString();
     }
 
-    /** The {@code sub} a configuration produces, with placeholders, for previews and descriptions. */
+    /**
+     * The {@code sub} a configuration produces, with placeholders, for previews and descriptions.
+     * The connection editor's subject preview (issuanceSettingsFields.jspf) mirrors this in
+     * JavaScript; change both together.
+     */
     static @NotNull String template(@Nullable final String subjectDimensionsParam) {
         return template(subjectDimensionsParam, "<connection_project_id>", "<connection_id>");
     }
@@ -75,7 +80,7 @@ final class SubjectComposer {
             includeTriggerType = false;
             includeConnection = false;
         } else {
-            final var dims = java.util.Arrays.asList(raw.split("\\s*,\\s*"));
+            final var dims = Arrays.asList(raw.split("\\s*,\\s*"));
             includeBranch = dims.contains("branch");
             includeTriggerType = dims.contains("trigger_type");
             includeConnection = dims.contains("connection");
