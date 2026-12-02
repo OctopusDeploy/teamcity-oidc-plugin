@@ -75,7 +75,9 @@ public class OidcConnectionsManagerTest {
     @Test
     public void resolveReturnsConnectionWhenFound() {
         final var descriptor = connection(CONNECTION_ID, CONNECTION_PROJECT_ID, "First", Map.of("audience", "api://one"));
-        when(teamcityOAuth.findConnectionById(project, CONNECTION_ID)).thenReturn(descriptor);
+        when(project.getProjectId()).thenReturn(CONNECTION_PROJECT_ID);
+        when(project.getProjectPath()).thenReturn(List.of(project));
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, TYPE)).thenReturn(List.of(descriptor));
 
         final var result = manager.resolve(project, CONNECTION_ID);
 
@@ -86,7 +88,8 @@ public class OidcConnectionsManagerTest {
 
     @Test
     public void resolveReturnsEmptyWhenIdUnknown() {
-        when(teamcityOAuth.findConnectionById(project, "missing")).thenReturn(null);
+        when(project.getProjectPath()).thenReturn(List.of(project));
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, TYPE)).thenReturn(List.of());
 
         assertThat(manager.resolve(project, "missing")).isEmpty();
     }

@@ -12,10 +12,9 @@ public class JwtBuildFeature extends BuildFeature {
 
     static final String FEATURE_TYPE = "oidc-plugin";
 
-    private static volatile SBuildServer staticBuildServer;
-    private static volatile OidcConnectionsManager staticOidcConnectionsManager;
 
     private final PluginDescriptor pluginDescriptor;
+    private final SBuildServer buildServer;
     private final OidcIssuerUrlProvider issuerUrlProvider;
     private final OidcSettingsManager oidcSettingsManager;
     private final OidcConnectionsManager oidcConnectionsManager;
@@ -32,16 +31,7 @@ public class JwtBuildFeature extends BuildFeature {
         this.oidcSettingsManager = oidcSettingsManager;
         this.oidcConnectionsManager = oidcConnectionsManager;
         this.credentialsService = credentialsService;
-        staticBuildServer = buildServer;
-        staticOidcConnectionsManager = oidcConnectionsManager;
-    }
-
-    /** Used by the edit JSP to populate the connection dropdown. */
-    public static @NotNull java.util.List<OidcConnection> availableConnectionsFor(@Nullable final String buildTypeIdParam) {
-        final var manager = staticOidcConnectionsManager;
-        final var project = EditorSupport.editedProject(buildTypeIdParam);
-        if (manager == null || project == null) return java.util.List.of();
-        return manager.listAvailable(project);
+        this.buildServer = buildServer;
     }
 
     @NotNull
@@ -60,14 +50,14 @@ public class JwtBuildFeature extends BuildFeature {
     @Override
     public String describeParameters(@NotNull final java.util.Map<String, String> params) {
         final var connectionId = params.getOrDefault("connection_id", "").trim();
-        if (!connectionId.isEmpty() && staticOidcConnectionsManager != null && staticBuildServer != null) {
+        if (!connectionId.isEmpty()) {
             return describeConnection(connectionId, params);
         }
         return describeInline(params);
     }
 
     @NotNull
-    private static String describeConnection(@NotNull final String connectionId,
+    private String describeConnection(@NotNull final String connectionId,
                                              @NotNull final java.util.Map<String, String> params) {
         final var resolved = resolveConnectionFromProjectOrAncestor(connectionId);
         final var variableName = TokenVariableNameResolver.resolve(params, resolved);
@@ -110,12 +100,9 @@ public class JwtBuildFeature extends BuildFeature {
      * every project and returns the first that can resolve the id. (Resolving against root
      * alone would only find connections defined directly at root.)
      */
-    private static Optional<OidcConnection> resolveConnectionFromProjectOrAncestor(final String connectionId) {
-        final var manager = staticOidcConnectionsManager;
-        final var server = staticBuildServer;
-        if (manager == null || server == null) return Optional.empty();
-        for (final var project : server.getProjectManager().getProjects()) {
-            final var resolved = manager.resolve(project, connectionId);
+    private Optional<OidcConnection> resolveConnectionFromProjectOrAncestor(final String connectionId) {
+        for (final var project : buildServer.getProjectManager().getProjects()) {
+            final var resolved = oidcConnectionsManager.resolve(project, connectionId);
             if (resolved.isPresent()) return resolved;
         }
         return Optional.empty();

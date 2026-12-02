@@ -1,8 +1,12 @@
+<%@ page pageEncoding="UTF-8" %>
+<%@ taglib prefix="props" tagdir="/WEB-INF/tags/props" %>
+<%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ page import="com.octopus.teamcity.oidc.EditorSupport" %>
 <%--
     Issuance fields shared by every connection type that issues JWTs: lifetime, audience,
     signing algorithm and subject scoping. Statically included inside a connection editor's
-    table, after its type-specific rows.
+    table, after its type-specific rows. The element ids are fixed, so include it at most once
+    per page.
 --%>
 <%
     pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
@@ -73,6 +77,7 @@
             $j(el).prop('checked', enabled.includes(el.value));
         });
 
+        // Mirrors SubjectComposer.template; change both together.
         const updatePreview = () => {
             let sub = 'project:<project_id>:build_type:<build_type_id>';
             if ($j('.oidc-conn-dimension-cb[value="connection"]').is(':checked')) {
