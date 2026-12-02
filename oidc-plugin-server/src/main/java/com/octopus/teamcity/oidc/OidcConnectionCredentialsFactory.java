@@ -127,8 +127,7 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
         final var expiry = issuedAt.plus(TTL_MINUTES, ChronoUnit.MINUTES);
         final var context = new JwtContext(subject, UUID.randomUUID().toString(),
                 scope.getExternalId(), scope.getProjectId(),
-                buildType.map(SBuildType::getExternalId).orElse(null),
-                buildType.map(SBuildType::getInternalId).orElse(null),
+                buildType.map(bt -> new JwtContext.BuildTypeIds(bt.getExternalId(), bt.getInternalId())).orElse(null),
                 TRIGGER_TYPE, "");
         final var signed = sign(settings.withTtlMinutes(TTL_MINUTES), issuerUrl, context, issuedAt);
         LOG.info("JWT plugin: issued an edit-time OIDC token to " + callerName()

@@ -37,11 +37,9 @@ public class JwtMinter {
                 .claim("project_external_id", context.projectExternalId())
                 .claim("project_internal_id", context.projectInternalId())
                 .claim("trigger_type", context.triggerType());
-        if (context.buildTypeExternalId() != null) {
-            claims.claim("build_type_external_id", context.buildTypeExternalId());
-        }
-        if (context.buildTypeInternalId() != null) {
-            claims.claim("build_type_internal_id", context.buildTypeInternalId());
+        if (context.buildType() != null) {
+            claims.claim("build_type_external_id", context.buildType().externalId());
+            claims.claim("build_type_internal_id", context.buildType().internalId());
         }
         if (!context.branch().isEmpty()) {
             claims.claim("branch", context.branch());

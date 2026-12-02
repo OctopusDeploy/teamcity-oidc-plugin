@@ -78,7 +78,7 @@ public class JwtTestControllerTest {
         keyManager = TestJwtKeyManagerFactory.create(serverPaths);
         // Default: CSRF check passes. lenient() because some tests use GET (CSRF never reached).
         lenient().when(csrfFilter.validateRequest(any(), any())).thenReturn(true);
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
     }
 
     // ---- lifecycle ----
@@ -339,6 +339,39 @@ public class JwtTestControllerTest {
     }
 
     @Test
+    void jwtStepTokenCarriesTheProjectBuildTypeAndTriggerClaims() throws Exception {
+        final var buildType = mockBuildType("MyProject_MyBuild", "bt42");
+        when(buildType.getExternalId()).thenReturn("MyProject_MyBuild");
+        when(buildType.getProjectExternalId()).thenReturn("MyProject");
+        final var session = createMockSession();
+        final var result = callStep(Map.of(
+            "step", "jwt", "algorithm", "RS256", "audience", "aud", "buildTypeId", "buildType:MyProject_MyBuild"
+        ), session);
+
+        final var claims = parseSessionToken(session, result.getAsString("tokenRef")).getJWTClaimsSet();
+        assertThat(claims.getStringClaim("project_external_id")).isEqualTo("MyProject");
+        assertThat(claims.getStringClaim("project_internal_id")).isEqualTo("project1");
+        assertThat(claims.getStringClaim("build_type_external_id")).isEqualTo("MyProject_MyBuild");
+        assertThat(claims.getStringClaim("build_type_internal_id")).isEqualTo("bt42");
+        assertThat(claims.getStringClaim("trigger_type")).isEqualTo("user");
+        assertThat(java.time.Duration.between(claims.getIssueTime().toInstant(), claims.getExpirationTime().toInstant()))
+                .isEqualTo(java.time.Duration.ofMinutes(1));
+    }
+
+    @Test
+    void jwtStepTemplateTokenCarriesProjectClaimsButNoBuildType() throws Exception {
+        mockTemplate("MyTemplate", "project1");
+        final var session = createMockSession();
+        final var result = callStep(Map.of(
+            "step", "jwt", "algorithm", "RS256", "audience", "aud", "buildTypeId", "template:MyTemplate"
+        ), session);
+
+        final var claims = parseSessionToken(session, result.getAsString("tokenRef")).getJWTClaimsSet();
+        assertThat(claims.getStringClaim("project_internal_id")).isEqualTo("project1");
+        assertThat(claims.getClaims()).doesNotContainKeys("build_type_external_id", "build_type_internal_id");
+    }
+
+    @Test
     void jwtStepForTemplateIssuesRepresentativeToken() throws Exception {
         mockTemplate("MyTemplate", "project1");
         final var session = createMockSession();
@@ -417,7 +450,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwtStepFailsWhenRootUrlIsNotHttps() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
         final var result = callStep(Map.of(
             "step", "jwt", "algorithm", "RS256", "ttl_minutes", "10", "audience", "aud"
         ));
@@ -430,7 +463,7 @@ public class JwtTestControllerTest {
 
     @Test
     void discoveryStepFailsWhenRootUrlIsNotHttps() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
         final var result = callStep(Map.of("step", "discovery"));
         assertThat((Boolean) result.get("ok")).isFalse();
         assertThat(result.getAsString("message")).contains("not HTTPS");
@@ -467,7 +500,7 @@ public class JwtTestControllerTest {
 
     @Test
     void discoveryUrlStripsQueryStringFromRootUrl() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, csrfFilter, PUBLIC_GUARD);
         doReturn(mockResponse(200, "{}")).when(httpClient).send(any(), any());
 
         callStep(Map.of("step", "discovery"));
@@ -480,7 +513,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwksUrlStripsQueryStringFromRootUrl() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, csrfFilter, PUBLIC_GUARD);
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
         // Empty JWKS: parse succeeds, key lookup fails after send() — we only care the URL was right.
@@ -498,7 +531,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwksStepFailsWhenRootUrlIsNotHttps() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
         final var result = callStep(Map.of("step", "jwks"));
         assertThat((Boolean) result.get("ok")).isFalse();
         assertThat(result.getAsString("message")).contains("not HTTPS");
@@ -669,7 +702,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwtStepNormalizesIssuerWhenRootUrlHasTrailingSlash() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, csrfFilter, PUBLIC_GUARD);
         mockBuildType("MyBuildType");
         final var session = createMockSession();
         final var result = callStep(Map.of(
@@ -684,7 +717,7 @@ public class JwtTestControllerTest {
 
     @Test
     void discoveryStepSucceedsWhenRootUrlHasTrailingSlashButIssuerIsNormalized() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, csrfFilter, PUBLIC_GUARD);
         doReturn(mockResponse(200, "{\"issuer\":\"https://tc.example.com\"}"))
             .when(httpClient).send(any(), any());
 
@@ -761,7 +794,7 @@ public class JwtTestControllerTest {
     @Test
     void exchangeStepBlocksLoopbackAddress() throws Exception {
         // Private address check happens before session lookup
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
         final var result = callStep(Map.of(
             "step", "exchange",
             "serviceUrl", "https://127.0.0.1", "audience", "aud"
@@ -772,7 +805,7 @@ public class JwtTestControllerTest {
 
     @Test
     void exchangeStepBlocksRfc1918Address() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
         final var result = callStep(Map.of(
             "step", "exchange",
             "serviceUrl", "https://192.168.1.100", "audience", "aud"
@@ -783,7 +816,7 @@ public class JwtTestControllerTest {
 
     @Test
     void exchangeStepBlocksLinkLocalAddress() throws Exception {
-        controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
         final var result = callStep(Map.of(
             "step", "exchange",
             "serviceUrl", "https://169.254.169.254", "audience", "aud"
@@ -796,7 +829,7 @@ public class JwtTestControllerTest {
     void exchangeStepAllowsPrivateAddressWhenSystemPropertySet() throws Exception {
         System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
         try {
-            controller = new JwtTestController(controllerManager, keyManager, buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+            controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
             // Private-address check is bypassed; HTTPS is still required.
             // Call fails later because no tokenRef was supplied — not due to the address check.
             final var result = callStep(Map.of(
