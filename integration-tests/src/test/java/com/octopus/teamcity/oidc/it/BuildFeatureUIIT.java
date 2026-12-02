@@ -436,33 +436,57 @@ public class BuildFeatureUIIT {
 
     @Test
     void connectionEditorShowsIssuanceFieldsAndSyncsTheSubjectPreview() {
+        inNewConnectionDialog(page -> {
+            assertIssuanceFieldsVisible(page);
+            assertLifetimeHelpShowsDefaultAndServerMaximum(page);
+            assertSubjectPreview(page, "project:<project_id>:build_type:<build_type_id>");
+
+            checkConnectionSubjectDimension(page, "connection");
+
+            assertSubjectPreview(page, "connection_project:<connection_project_id>:connection:<connection_id>:"
+                    + "project:<project_id>:build_type:<build_type_id>");
+            assertSavedSubjectDimensions(page, "connection");
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Playwright helpers
+    // -------------------------------------------------------------------------
+
+    /** Opens the project's Connections tab, shows the Add dialog for an OIDC connection, and runs {@code action}. */
+    private void inNewConnectionDialog(final Consumer<Page> action) {
         try (final var context = newLoggedInContext()) {
             final var page = context.newPage();
             page.navigate(baseUrl + "/admin/editProject.html?projectId=" + PROJECT_ID + "&tab=oauthConnections");
             page.waitForLoadState();
             page.evaluate("BS.OAuthConnectionDialog.showAddDialog('oidc-identity-token')");
             page.locator("#ttl_minutes").waitFor();
-
-            PlaywrightAssertions.assertThat(page.locator("#audience")).isVisible();
-            PlaywrightAssertions.assertThat(page.locator("#algorithm")).isVisible();
-            assertThat(page.locator("#ttl_minutes").locator("xpath=ancestor::td[1]").innerText())
-                    .as("lifetime help text shows the server's maximum")
-                    .containsPattern("max: \\d+ minutes");
-
-            final var preview = page.locator("#oidcConnSubjectPreview");
-            assertThat(preview.inputValue()).isEqualTo("project:<project_id>:build_type:<build_type_id>");
-
-            page.locator(".oidc-conn-dimension-cb[value='connection']").check();
-            assertThat(preview.inputValue())
-                    .isEqualTo("connection_project:<connection_project_id>:connection:<connection_id>:"
-                            + "project:<project_id>:build_type:<build_type_id>");
-            assertThat(page.locator("#subject_dimensions").inputValue()).isEqualTo("connection");
+            action.accept(page);
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Playwright helpers
-    // -------------------------------------------------------------------------
+    private void assertIssuanceFieldsVisible(final Page page) {
+        PlaywrightAssertions.assertThat(page.locator("#ttl_minutes")).isVisible();
+        PlaywrightAssertions.assertThat(page.locator("#audience")).isVisible();
+        PlaywrightAssertions.assertThat(page.locator("#algorithm")).isVisible();
+    }
+
+    private void assertLifetimeHelpShowsDefaultAndServerMaximum(final Page page) {
+        assertThat(page.locator("#ttl_minutes").locator("xpath=ancestor::td[1]").innerText())
+                .containsPattern("Default: 10 minutes; max: \\d+ minutes");
+    }
+
+    private void checkConnectionSubjectDimension(final Page page, final String dimension) {
+        page.locator(".oidc-conn-dimension-cb[value='" + dimension + "']").check();
+    }
+
+    private void assertSubjectPreview(final Page page, final String expected) {
+        PlaywrightAssertions.assertThat(page.locator("#oidcConnSubjectPreview")).hasValue(expected);
+    }
+
+    private void assertSavedSubjectDimensions(final Page page, final String expected) {
+        PlaywrightAssertions.assertThat(page.locator("#subject_dimensions")).hasValue(expected);
+    }
 
     /**
      * Opens a fresh logged-in browser context, navigates to the feature editor, and runs
