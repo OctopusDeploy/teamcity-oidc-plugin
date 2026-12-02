@@ -43,6 +43,8 @@ import java.util.logging.Logger;
 
 public class JwtTestController extends BaseController {
     private static final Logger LOG = Logger.getLogger(JwtTestController.class.getName());
+    /** A person, not a trigger, is the actor, as for a manually run build. */
+    private static final String TRIGGER_TYPE = "user";
     static final String PATH = "/admin/jwtTest.html";
     static final String SESSION_TOKEN_PREFIX = "jwt.test.token.";
 
@@ -176,7 +178,7 @@ public class JwtTestController extends BaseController {
         final var resolved = resolveSubject(buildTypeId, request.getParameter("connectionId"), user);
 
         final var context = new JwtContext(resolved.subject(), UUID.randomUUID().toString(),
-                resolved.projectExternalId(), resolved.projectInternalId(), resolved.buildType(), "user", "");
+                resolved.projectExternalId(), resolved.projectInternalId(), resolved.buildType(), TRIGGER_TYPE, "");
         final var jwt = minter.mint(new IssuanceSettings(audience, ttl, algorithm, Set.of()), rootUrl, context, Instant.now());
         final var serialized = jwt.serialize();
         final var tokenRef = UUID.randomUUID().toString();
@@ -246,14 +248,14 @@ public class JwtTestController extends BaseController {
                 new JwtContext.BuildTypeIds(buildType.getExternalId(), buildType.getInternalId()));
     }
 
-    /** A test token carries no branch or trigger, so only the connection prefix is optional. */
+    /** A test token carries no branch, so the branch dimension never applies. */
     private String testSubject(@NotNull final SProject project,
                                @Nullable final String connectionId,
                                @NotNull final String projectId,
                                @NotNull final String buildTypeId) throws TestStepException {
         final Optional<OidcConnection> connection = resolveConnection(project, connectionId);
         final Set<String> dimensions = connection.map(c -> c.settings().subjectDimensions()).orElse(Set.of());
-        return SubjectComposer.compose(dimensions, connection, projectId, buildTypeId, "", null);
+        return SubjectComposer.compose(dimensions, connection, projectId, buildTypeId, "", TRIGGER_TYPE);
     }
 
     private Optional<OidcConnection> resolveConnection(@NotNull final SProject project, @Nullable final String connectionId)
