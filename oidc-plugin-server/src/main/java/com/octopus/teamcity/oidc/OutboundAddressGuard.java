@@ -10,12 +10,17 @@ import java.net.UnknownHostException;
 /**
  * Refuses outbound calls to loopback, site-local, link-local and wildcard addresses, so a URL
  * entered in TeamCity cannot make the server call its own network.
+ *
+ * <p>The check is best-effort. It resolves the host itself, and the caller's HTTP client resolves
+ * it again to connect, so a DNS record that changes between the two lookups can still reach a
+ * refused address. It also checks only those four address classes, not every private range.
  */
 public class OutboundAddressGuard {
 
     /**
      * Set to {@code true} to allow private addresses, for local development and manual testing
-     * where the relying party runs on the same machine or network. Never set it in production.
+     * where the relying party runs on the same machine or network. It turns off every check this
+     * guard makes, wherever the plugin uses it. Never set it in production.
      */
     public static final String ALLOW_PRIVATE_ADDRESSES_PROPERTY = "teamcity.oidc.allowPrivateExchangeUrls";
 
@@ -37,7 +42,15 @@ public class OutboundAddressGuard {
         if (Boolean.getBoolean(ALLOW_PRIVATE_ADDRESSES_PROPERTY)) {
             return;
         }
-        final var host = URI.create(url).getHost();
+        final String host;
+        try {
+            host = URI.create(url).getHost();
+        } catch (final IllegalArgumentException e) {
+            throw new DisallowedAddressException(DisallowedAddressException.Reason.UNPARSEABLE_URL, url);
+        }
+        if (host == null) {
+            throw new DisallowedAddressException(DisallowedAddressException.Reason.UNPARSEABLE_URL, url);
+        }
         final InetAddress[] addresses;
         try {
             addresses = SecondaryNodeSecurityManager.runSafeNetworkOperation(() -> addressResolver.resolve(host));

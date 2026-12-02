@@ -160,7 +160,7 @@ public class JwtTestController extends BaseController {
         // The exchange step (stepExchange) POSTs this token to an operator-supplied external URL.
         // If that URL is attacker-controlled, a valid signed JWT is delivered to them. Mitigations:
         //   1. Only admins with CHANGE_SERVER_SETTINGS can invoke this endpoint (enforced in doHandle).
-        //   2. Private/link-local addresses are blocked at the network level (checkNotPrivateAddress).
+        //   2. Private/link-local addresses are blocked at the network level (requirePublicAddress).
         //   3. This 1-minute TTL caps the window in which a stolen token could be replayed — even
         //      if it reaches an attacker, it expires before most automated abuse is practical.
         // Requiring a non-empty audience does NOT help: an attacker simply supplies one.
@@ -395,7 +395,8 @@ public class JwtTestController extends BaseController {
             addressGuard.requirePublicAddress(url);
         } catch (final DisallowedAddressException e) {
             throw new TestStepException(switch (e.reason()) {
-                case UNRESOLVED_HOST -> "Could not resolve host: " + e.host();
+                case UNPARSEABLE_URL -> "serviceUrl could not be parsed: " + e.target();
+                case UNRESOLVED_HOST -> "Could not resolve host: " + e.target();
                 case PRIVATE_ADDRESS -> "serviceUrl resolves to a private or link-local address — not allowed";
             });
         }

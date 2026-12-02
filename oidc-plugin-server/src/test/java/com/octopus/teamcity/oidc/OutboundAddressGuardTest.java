@@ -37,7 +37,7 @@ class OutboundAddressGuardTest {
                 .satisfies(e -> {
                     final var disallowed = (DisallowedAddressException) e;
                     assertThat(disallowed.reason()).isEqualTo(reason);
-                    assertThat(disallowed.host()).isEqualTo(host);
+                    assertThat(disallowed.target()).isEqualTo(host);
                 });
     }
 
@@ -89,5 +89,23 @@ class OutboundAddressGuardTest {
     void systemPropertyAllowsPrivateAddresses() {
         System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
         assertThatCode(() -> resolvingTo("127.0.0.1").requirePublicAddress(URL)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void refusesAUrlWhoseHostCannotBeParsed() {
+        assertThatThrownBy(() -> resolvingTo("20.53.126.234").requirePublicAddress("https://my_host.example.com/"))
+                .isInstanceOf(DisallowedAddressException.class)
+                .satisfies(e -> {
+                    final var disallowed = (DisallowedAddressException) e;
+                    assertThat(disallowed.reason()).isEqualTo(DisallowedAddressException.Reason.UNPARSEABLE_URL);
+                    assertThat(disallowed.target()).isEqualTo("https://my_host.example.com/");
+                });
+    }
+
+    @Test
+    void refusesAMalformedUrl() {
+        assertThatThrownBy(() -> resolvingTo("20.53.126.234").requirePublicAddress("https://exa mple.com/"))
+                .isInstanceOf(DisallowedAddressException.class)
+                .extracting("reason").isEqualTo(DisallowedAddressException.Reason.UNPARSEABLE_URL);
     }
 }
