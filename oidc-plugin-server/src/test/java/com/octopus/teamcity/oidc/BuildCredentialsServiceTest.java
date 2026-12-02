@@ -6,20 +6,14 @@ import jetbrains.buildServer.serverSide.SBuildType;
 import jetbrains.buildServer.serverSide.SProject;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.logging.Handler;
-import java.util.logging.Level;
-import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -50,27 +44,14 @@ class BuildCredentialsServiceTest {
         }
     }
 
-    private final List<LogRecord> logged = new ArrayList<>();
-    private final Handler capture = new Handler() {
-        @Override public void publish(final LogRecord record) { logged.add(record); }
-        @Override public void flush() { }
-        @Override public void close() { }
-    };
-    private final Logger serviceLogger = Logger.getLogger(BuildCredentialsService.class.getName());
-
-    @BeforeEach
-    void captureLogs() {
-        serviceLogger.addHandler(capture);
-    }
-
-    @AfterEach
-    void releaseLogs() {
-        serviceLogger.removeHandler(capture);
-    }
-
-    private static SBuild build(final long id) {
+    /** A build with one feature of each of {@code featureTypes}. */
+    private static SBuild build(final long id, final String... featureTypes) {
         final var build = mock(SBuild.class);
         lenient().when(build.getBuildId()).thenReturn(id);
+        for (final var type : featureTypes) {
+            final var feature = feature(type, type, "");
+            lenient().when(build.getBuildFeaturesOfType(type)).thenReturn(List.of(feature));
+        }
         return build;
     }
 
@@ -87,7 +68,7 @@ class BuildCredentialsServiceTest {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
         final var b = new FakeHandler("type-b", new BuildCredentials(Map.of(), Map.of("artifactory.username", "u")));
 
-        final var credentials = new BuildCredentialsService(List.of(a, b)).credentialsFor(build(1));
+        final var credentials = new BuildCredentialsService(List.of(a, b)).credentialsFor(build(1, "type-a", "type-b"));
 
         assertThat(credentials.secrets()).containsExactly(Map.entry("jwt.token", "t"));
         assertThat(credentials.values()).containsExactly(Map.entry("artifactory.username", "u"));
@@ -97,13 +78,13 @@ class BuildCredentialsServiceTest {
     void cachesPerBuildSoEveryCallerSeesTheSameValues() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
         final var service = new BuildCredentialsService(List.of(a));
-        final var first = build(1);
+        final var first = build(1, "type-a");
 
         service.credentialsFor(first);
         service.credentialsFor(first);
         assertThat(a.issued).isEqualTo(1);
 
-        service.credentialsFor(build(2));
+        service.credentialsFor(build(2, "type-a"));
         assertThat(a.issued).isEqualTo(2);
     }
 
@@ -111,7 +92,7 @@ class BuildCredentialsServiceTest {
     void evictDropsTheCachedEntry() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
         final var service = new BuildCredentialsService(List.of(a));
-        final var build = build(1);
+        final var build = build(1, "type-a");
 
         service.credentialsFor(build);
         service.evict(1);
@@ -121,18 +102,30 @@ class BuildCredentialsServiceTest {
     }
 
     @Test
-    void keepsTheFirstValueWhenTwoHandlersEmitTheSameName() {
+    void failsWhenTwoHandlersEmitTheSameName() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("x", "first-secret"), Map.of()));
-        final var b = new FakeHandler("type-b", new BuildCredentials(Map.of("x", "second-secret"), Map.of()));
+        final var b = new FakeHandler("type-b", new BuildCredentials(Map.of(), Map.of("x", "plain-value")));
+        final var service = new BuildCredentialsService(List.of(a, b));
 
-        final var credentials = new BuildCredentialsService(List.of(a, b)).credentialsFor(build(7));
+        assertThatThrownBy(() -> service.credentialsFor(build(7, "type-a", "type-b")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'x'")
+                .hasMessageNotContaining("first-secret")
+                .hasMessageNotContaining("plain-value");
+    }
 
-        assertThat(credentials.secrets()).containsExactly(Map.entry("x", "first-secret"));
-        assertThat(logged).anySatisfy(record -> {
-            assertThat(record.getLevel()).isEqualTo(Level.WARNING);
-            assertThat(record.getMessage()).contains("'x'").contains("7")
-                    .doesNotContain("first-secret").doesNotContain("second-secret");
-        });
+    @Test
+    void doesNotIssueOrCacheForABuildWithoutCredentialFeatures() {
+        final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
+        final var service = new BuildCredentialsService(List.of(a));
+        final var build = build(1);
+
+        assertThat(service.credentialsFor(build)).isEqualTo(BuildCredentials.none());
+        assertThat(a.issued).isZero();
+
+        final var feature = feature("A", "type-a", "");
+        when(build.getBuildFeaturesOfType("type-a")).thenReturn(List.of(feature));
+        assertThat(service.credentialsFor(build).secrets()).containsExactly(Map.entry("jwt.token", "t"));
     }
 
     @Test

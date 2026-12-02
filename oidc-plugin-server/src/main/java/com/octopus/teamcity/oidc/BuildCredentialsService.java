@@ -1,10 +1,14 @@
 package com.octopus.teamcity.oidc;
 
 import jetbrains.buildServer.serverSide.SBuild;
+import jetbrains.buildServer.serverSide.SBuildFeatureDescriptor;
 import jetbrains.buildServer.serverSide.SBuildType;
+import jetbrains.buildServer.serverSide.SProject;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -12,7 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.logging.Logger;
+import java.util.function.Function;
 
 /**
  * The parameters every build feature type adds to a build, issued once per build and cached.
@@ -22,7 +26,8 @@ import java.util.logging.Logger;
  * parameters the build receives are the same.
  */
 public class BuildCredentialsService {
-    private static final Logger LOG = Logger.getLogger(BuildCredentialsService.class.getName());
+
+    private record FeatureNames(String featureId, Set<String> names) { }
 
     private final List<BuildCredentialsHandler> handlers;
     private final ConcurrentHashMap<Long, BuildCredentials> credentialsByBuildId = new ConcurrentHashMap<>();
@@ -31,7 +36,14 @@ public class BuildCredentialsService {
         this.handlers = List.copyOf(handlers);
     }
 
+    /**
+     * Throws, failing the build, when a handler cannot serve a feature or two features emit the
+     * same parameter name. Builds without credential features are not cached.
+     */
     public @NotNull BuildCredentials credentialsFor(@NotNull final SBuild build) {
+        if (handlers.stream().allMatch(h -> build.getBuildFeaturesOfType(h.featureType()).isEmpty())) {
+            return BuildCredentials.none();
+        }
         return credentialsByBuildId.computeIfAbsent(build.getBuildId(), id -> issue(build));
     }
 
@@ -39,11 +51,7 @@ public class BuildCredentialsService {
     public @NotNull Set<String> parameterNamesFor(@NotNull final SBuild build) {
         final var project = build.getBuildType() == null ? null : build.getBuildType().getProject();
         final var names = new LinkedHashSet<String>();
-        for (final var handler : handlers) {
-            for (final var feature : build.getBuildFeaturesOfType(handler.featureType())) {
-                names.addAll(handler.parameterNames(feature.getParameters(), project));
-            }
-        }
+        featureNames(build::getBuildFeaturesOfType, project).forEach(f -> names.addAll(f.names()));
         return names;
     }
 
@@ -53,25 +61,27 @@ public class BuildCredentialsService {
 
     /**
      * The first of {@code candidateNames} that another feature on the build configuration, of any
-     * type, already emits.
+     * type, already emits. Every credential feature type calls this when its settings are saved.
      */
     public @NotNull Optional<String> firstClash(@NotNull final SBuildType buildType,
                                                 @NotNull final Set<String> candidateNames,
                                                 @Nullable final String featureIdBeingEdited) {
+        return featureNames(buildType::getBuildFeaturesOfType, buildType.getProject()).stream()
+                .filter(f -> !f.featureId().equals(featureIdBeingEdited))
+                .flatMap(f -> candidateNames.stream().filter(f.names()::contains))
+                .findFirst();
+    }
+
+    private List<FeatureNames> featureNames(
+            final Function<String, Collection<SBuildFeatureDescriptor>> featuresOfType,
+            @Nullable final SProject project) {
+        final var result = new ArrayList<FeatureNames>();
         for (final var handler : handlers) {
-            for (final var feature : buildType.getBuildFeaturesOfType(handler.featureType())) {
-                if (feature.getId().equals(featureIdBeingEdited)) {
-                    continue;
-                }
-                final var emitted = handler.parameterNames(feature.getParameters(), buildType.getProject());
-                for (final var candidate : candidateNames) {
-                    if (emitted.contains(candidate)) {
-                        return Optional.of(candidate);
-                    }
-                }
+            for (final var feature : featuresOfType.apply(handler.featureType())) {
+                result.add(new FeatureNames(feature.getId(), handler.parameterNames(feature.getParameters(), project)));
             }
         }
-        return Optional.empty();
+        return result;
     }
 
     private BuildCredentials issue(final SBuild build) {
@@ -79,22 +89,20 @@ public class BuildCredentialsService {
         final var values = new LinkedHashMap<String, String>();
         for (final var handler : handlers) {
             final var issued = handler.issue(build);
-            addUnlessTaken(build, issued.secrets(), secrets, values, secrets);
-            addUnlessTaken(build, issued.values(), secrets, values, values);
+            addRejectingDuplicates(issued.secrets(), secrets, values, secrets);
+            addRejectingDuplicates(issued.values(), secrets, values, values);
         }
         return new BuildCredentials(secrets, values);
     }
 
-    private static void addUnlessTaken(final SBuild build,
-                                       final Map<String, String> issued,
-                                       final Map<String, String> secrets,
-                                       final Map<String, String> values,
-                                       final Map<String, String> target) {
+    private static void addRejectingDuplicates(final Map<String, String> issued,
+                                               final Map<String, String> secrets,
+                                               final Map<String, String> values,
+                                               final Map<String, String> target) {
         for (final var entry : issued.entrySet()) {
             if (secrets.containsKey(entry.getKey()) || values.containsKey(entry.getKey())) {
-                LOG.warning("JWT plugin: two build features emit the parameter '" + entry.getKey()
-                        + "' for build " + build.getBuildId() + "; keeping the first and skipping the duplicate.");
-                continue;
+                throw new IllegalStateException("JWT plugin: two build features emit the parameter '"
+                        + entry.getKey() + "'. Edit the build features so each emits a different parameter name.");
             }
             target.put(entry.getKey(), entry.getValue());
         }
