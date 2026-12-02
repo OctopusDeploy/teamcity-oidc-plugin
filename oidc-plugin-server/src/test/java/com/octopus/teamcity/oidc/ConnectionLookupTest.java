@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,9 +46,15 @@ class ConnectionLookupTest {
 
     private static OAuthConnectionDescriptor descriptor(final String id, final String providerType,
                                                         final Map<String, String> params) {
+        return descriptor(id, providerType, "project3", params);
+    }
+
+    private static OAuthConnectionDescriptor descriptor(final String id, final String providerType,
+                                                        final String owningProjectId,
+                                                        final Map<String, String> params) {
         final var descriptor = mock(OAuthConnectionDescriptor.class);
         lenient().when(descriptor.getId()).thenReturn(id);
-        lenient().when(descriptor.getProjectId()).thenReturn("project3");
+        lenient().when(descriptor.getProjectId()).thenReturn(owningProjectId);
         lenient().when(descriptor.getConnectionDisplayName()).thenReturn(id);
         lenient().when(descriptor.getParameters()).thenReturn(params);
         lenient().when(descriptor.getProviderType()).thenReturn(providerType);
@@ -65,10 +72,25 @@ class ConnectionLookupTest {
         assertThat(connections).extracting(OidcConnection::id).containsExactly("first", "second");
     }
 
+    private static SProject projectWithId(final String id) {
+        final var p = mock(SProject.class);
+        lenient().when(p.getProjectId()).thenReturn(id);
+        return p;
+    }
+
+    /** Makes {@code project} the child of {@code project1} (root) and {@code project3}. */
+    private void projectPath() {
+        final var root = projectWithId("project1");
+        final var parent = projectWithId("project3");
+        lenient().when(project.getProjectPath()).thenReturn(List.of(root, parent, project));
+        lenient().when(project.getProjectId()).thenReturn("project7");
+    }
+
     @Test
     void resolveReadsTheConnectionWithEffectiveSettings() {
+        projectPath();
         final var stored = descriptor("conn", OIDC, Map.of("audience", "api://one", "ttl_minutes", "9999"));
-        when(teamcityOAuth.findConnectionById(project, "conn")).thenReturn(stored);
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, OIDC)).thenReturn(List.of(stored));
 
         final var connection = lookup.resolve(project, "conn", OIDC, OidcConnection::fromDescriptor);
 
@@ -80,19 +102,45 @@ class ConnectionLookupTest {
 
     @Test
     void resolveIgnoresConnectionsOfAnotherType() {
-        final var docker = descriptor("registry", "Docker", Map.of());
-        when(teamcityOAuth.findConnectionById(project, "registry")).thenReturn(docker);
+        projectPath();
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, OIDC)).thenReturn(List.of());
 
         assertThat(lookup.resolve(project, "registry", OIDC, OidcConnection::fromDescriptor)).isEmpty();
     }
 
     @Test
+    void resolveIsNotHiddenByANearerConnectionOfAnotherTypeWithTheSameId() {
+        projectPath();
+        // A Docker connection "conn" in project7 itself is not of the requested type, so TeamCity's
+        // typed listing returns only the OIDC "conn" owned by project3.
+        final var oidc = descriptor("conn", OIDC, "project3", Map.of("audience", "api://parent"));
+        final var nearerDocker = descriptor("conn", "Docker", "project7", Map.of());
+        lenient().when(teamcityOAuth.findConnectionById(project, "conn")).thenReturn(nearerDocker);
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, OIDC)).thenReturn(List.of(oidc));
+
+        assertThat(lookup.resolve(project, "conn", OIDC, OidcConnection::fromDescriptor))
+                .hasValueSatisfying(c -> assertThat(c.settings().audience()).isEqualTo("api://parent"));
+    }
+
+    @Test
+    void resolvePrefersTheNearestProjectsConnection() {
+        projectPath();
+        final var fromRoot = descriptor("conn", OIDC, "project1", Map.of("audience", "api://root"));
+        final var fromParent = descriptor("conn", OIDC, "project3", Map.of("audience", "api://parent"));
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, OIDC)).thenReturn(List.of(fromRoot, fromParent));
+
+        assertThat(lookup.resolve(project, "conn", OIDC, OidcConnection::fromDescriptor))
+                .hasValueSatisfying(c -> assertThat(c.settings().audience()).isEqualTo("api://parent"));
+    }
+
+    @Test
     void resolveReturnsEmptyForBlankOrMissingIds() {
-        when(teamcityOAuth.findConnectionById(project, "missing")).thenReturn(null);
+        projectPath();
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, OIDC)).thenReturn(List.of());
 
         assertThat(lookup.resolve(project, null, OIDC, OidcConnection::fromDescriptor)).isEmpty();
         assertThat(lookup.resolve(project, "", OIDC, OidcConnection::fromDescriptor)).isEmpty();
         assertThat(lookup.resolve(project, "missing", OIDC, OidcConnection::fromDescriptor)).isEmpty();
-        verify(teamcityOAuth, never()).findConnectionById(any(), eq(""));
+        verify(teamcityOAuth, times(1)).getAvailableConnectionsOfType(project, OIDC);
     }
 }

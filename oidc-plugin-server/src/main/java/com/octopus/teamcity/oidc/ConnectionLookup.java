@@ -5,11 +5,15 @@ import jetbrains.buildServer.serverSide.oauth.OAuthConnectionsManager;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
 /**
  * Lists and resolves the plugin's connections of one provider type, visible from a project.
+ * Resolving by id considers only connections of that type, so a connection of another type with
+ * the same id, in a nearer project, does not hide one further up the project tree.
  * Wraps TC's {@link OAuthConnectionsManager} so callers receive typed connections with effective
  * settings.
  */
@@ -42,11 +46,19 @@ public class ConnectionLookup {
                                                                       @NotNull final String providerType,
                                                                       @NotNull final ConnectionReader<C> reader) {
         if (connectionId == null || connectionId.isBlank()) return Optional.empty();
-        final var descriptor = teamcityOAuth.findConnectionById(project, connectionId);
-        if (descriptor == null || !providerType.equals(descriptor.getProviderType())) {
-            return Optional.empty();
+        final var nearestFirst = new ArrayList<>(project.getProjectPath());
+        Collections.reverse(nearestFirst);
+        final var candidates = teamcityOAuth.getAvailableConnectionsOfType(project, providerType).stream()
+                .filter(descriptor -> connectionId.equals(descriptor.getId()))
+                .toList();
+        for (final var owner : nearestFirst) {
+            for (final var descriptor : candidates) {
+                if (owner.getProjectId().equals(descriptor.getProjectId())) {
+                    return Optional.of(reader.read(descriptor, issuerUrlProvider.getIssuerUrl(),
+                            settingsManager.load().maxTokenLifetimeMinutes()));
+                }
+            }
         }
-        return Optional.of(reader.read(descriptor, issuerUrlProvider.getIssuerUrl(),
-                settingsManager.load().maxTokenLifetimeMinutes()));
+        return Optional.empty();
     }
 }
