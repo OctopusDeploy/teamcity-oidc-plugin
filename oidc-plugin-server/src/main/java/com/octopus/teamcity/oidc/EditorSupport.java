@@ -54,6 +54,10 @@ public class EditorSupport {
                 : manager.load().maxTokenLifetimeMinutes();
     }
 
+    public static int defaultTokenLifetimeMinutes() {
+        return IssuanceSettings.DEFAULT_TTL_MINUTES;
+    }
+
     /**
      * Sample claim values from the most recent finished build, plus the build type's
      * internal IDs — all used by the edit JSP to populate the subject preview. The
