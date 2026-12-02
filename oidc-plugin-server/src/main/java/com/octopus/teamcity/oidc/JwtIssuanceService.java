@@ -145,7 +145,8 @@ public class JwtIssuanceService {
 
         final var context = new JwtContext(subject, build.getBuildId() + "-" + UUID.randomUUID(),
                 build.getProjectExternalId(), build.getProjectId(),
-                build.getBuildTypeExternalId(), build.getBuildTypeId(), triggerType, branchName);
+                new JwtContext.BuildTypeIds(build.getBuildTypeExternalId(), build.getBuildTypeId()),
+                triggerType, branchName);
 
         try {
             final var signedJWT = minter.mint(settings, issuerUrl, context, Instant.now());
