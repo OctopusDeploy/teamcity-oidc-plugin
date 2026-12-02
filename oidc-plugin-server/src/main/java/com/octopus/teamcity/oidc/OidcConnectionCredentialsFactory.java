@@ -129,7 +129,7 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
                 scope.getExternalId(), scope.getProjectId(),
                 buildType.map(bt -> new JwtContext.BuildTypeIds(bt.getExternalId(), bt.getInternalId())).orElse(null),
                 TRIGGER_TYPE, "");
-        final var signed = sign(settings.withTtlMinutes(TTL_MINUTES), issuerUrl, context, issuedAt);
+        final var signed = mint(settings.withTtlMinutes(TTL_MINUTES), issuerUrl, context, issuedAt);
         LOG.info("JWT plugin: issued an edit-time OIDC token to " + callerName()
                 + " for connection '" + sanitize(connection.id()) + "' (sub=" + sanitize(subject)
                 + ", aud=" + sanitize(settings.audience()) + ", kid=" + signed.getHeader().getKeyID() + ")");
@@ -200,7 +200,7 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
         return issuerUrl;
     }
 
-    private @NotNull SignedJWT sign(@NotNull final IssuanceSettings settings,
+    private @NotNull SignedJWT mint(@NotNull final IssuanceSettings settings,
                                     @NotNull final String issuerUrl,
                                     @NotNull final JwtContext context,
                                     @NotNull final Instant issuedAt) throws ConnectionCredentialsException {

@@ -375,12 +375,15 @@ public class JwtTestControllerTest {
     @Test
     void jwtStepTemplateTokenCarriesProjectClaimsButNoBuildType() throws Exception {
         mockTemplate("MyTemplate", "project1");
+        when(projectManager.findBuildTypeTemplateByExternalId("MyTemplate").getProject().getExternalId())
+                .thenReturn("MyProject");
         final var session = createMockSession();
         final var result = callStep(Map.of(
             "step", "jwt", "algorithm", "RS256", "audience", "aud", "buildTypeId", "template:MyTemplate"
         ), session);
 
         final var claims = parseSessionToken(session, result.getAsString("tokenRef")).getJWTClaimsSet();
+        assertThat(claims.getStringClaim("project_external_id")).isEqualTo("MyProject");
         assertThat(claims.getStringClaim("project_internal_id")).isEqualTo("project1");
         assertThat(claims.getClaims()).doesNotContainKeys("build_type_external_id", "build_type_internal_id");
     }
