@@ -6,7 +6,6 @@ import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import jetbrains.buildServer.ExtensionHolder;
 import jetbrains.buildServer.controllers.BaseController;
@@ -34,7 +33,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Date;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -47,7 +46,7 @@ public class JwtTestController extends BaseController {
     static final String PATH = "/admin/jwtTest.html";
     static final String SESSION_TOKEN_PREFIX = "jwt.test.token.";
 
-    private final JwtKeyManager keyManager;
+    private final JwtMinter minter;
     private final SBuildServer buildServer;
     private final OidcConnectionsManager connectionsManager;
     private final OidcIssuerUrlProvider issuerUrlProvider;
@@ -57,26 +56,26 @@ public class JwtTestController extends BaseController {
 
     @Autowired
     public JwtTestController(@NotNull final WebControllerManager controllerManager,
-                             @NotNull final JwtKeyManager keyManager,
+                             @NotNull final JwtMinter minter,
                              @NotNull final SBuildServer buildServer,
                              @NotNull final OidcConnectionsManager connectionsManager,
                              @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                              @NotNull final ExtensionHolder extensionHolder,
                              @NotNull final OutboundAddressGuard addressGuard) {
-        this(controllerManager, keyManager, buildServer, connectionsManager, issuerUrlProvider,
+        this(controllerManager, minter, buildServer, connectionsManager, issuerUrlProvider,
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
                 new CSRFFilter(extensionHolder), addressGuard);
     }
 
     JwtTestController(@NotNull final WebControllerManager controllerManager,
-                      @NotNull final JwtKeyManager keyManager,
+                      @NotNull final JwtMinter minter,
                       @NotNull final SBuildServer buildServer,
                       @NotNull final OidcConnectionsManager connectionsManager,
                       @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                       @NotNull final HttpClient httpClient,
                       @NotNull final CSRFFilter csrfFilter,
                       @NotNull final OutboundAddressGuard addressGuard) {
-        this.keyManager = keyManager;
+        this.minter = minter;
         this.buildServer = buildServer;
         this.connectionsManager = connectionsManager;
         this.issuerUrlProvider = issuerUrlProvider;
@@ -160,7 +159,7 @@ public class JwtTestController extends BaseController {
         // The exchange step (stepExchange) POSTs this token to an operator-supplied external URL.
         // If that URL is attacker-controlled, a valid signed JWT is delivered to them. Mitigations:
         //   1. Only admins with CHANGE_SERVER_SETTINGS can invoke this endpoint (enforced in doHandle).
-        //   2. Private/link-local addresses are blocked at the network level (checkNotPrivateAddress).
+        //   2. Private/link-local addresses are blocked at the network level (requirePublicAddress).
         //   3. This 1-minute TTL caps the window in which a stolen token could be replayed — even
         //      if it reaches an attacker, it expires before most automated abuse is practical.
         // Requiring a non-empty audience does NOT help: an attacker simply supplies one.
@@ -176,18 +175,9 @@ public class JwtTestController extends BaseController {
         // configuration's concrete token from a template's representative one.
         final var resolved = resolveSubject(buildTypeId, request.getParameter("connectionId"), user);
 
-        final var now = new Date();
-        final var claims = new JWTClaimsSet.Builder()
-                .jwtID(UUID.randomUUID().toString())
-                .subject(resolved.subject())
-                .issuer(rootUrl)
-                .audience(List.of(audience))
-                .issueTime(now)
-                .notBeforeTime(now)
-                .expirationTime(new Date(now.getTime() + ttl * 60_000L))
-                .build();
-
-        final var jwt = keyManager.sign(claims, algorithm);
+        final var context = new JwtContext(resolved.subject(), UUID.randomUUID().toString(),
+                resolved.projectExternalId(), resolved.projectInternalId(), resolved.buildType(), "user", "");
+        final var jwt = minter.mint(new IssuanceSettings(audience, ttl, algorithm, Set.of()), rootUrl, context, Instant.now());
         final var serialized = jwt.serialize();
         final var tokenRef = UUID.randomUUID().toString();
         // Store the signed JWT in the HTTP session rather than returning it to the browser,
@@ -207,8 +197,12 @@ public class JwtTestController extends BaseController {
         return new String[]{message, tokenRef};
     }
 
-    /** The subject a test token is scoped to, and the label describing how it was derived. */
-    private record ResolvedSubject(@NotNull String subject, @NotNull String label) {
+    /** The subject a test token is scoped to, the ids it names, and the label describing how it was derived. */
+    private record ResolvedSubject(@NotNull String subject,
+                                   @NotNull String label,
+                                   @NotNull String projectExternalId,
+                                   @NotNull String projectInternalId,
+                                   @Nullable JwtContext.BuildTypeIds buildType) {
     }
 
     /**
@@ -233,7 +227,8 @@ public class JwtTestController extends BaseController {
             requireEditProject(user, projectId);
             return new ResolvedSubject(
                     testSubject(template.getProject(), connectionId, projectId, "<build_type_id>"),
-                    "Representative JWT issued for template");
+                    "Representative JWT issued for template",
+                    template.getProject().getExternalId(), projectId, null);
         }
         // TC passes the id param as "buildType:<externalId>" — strip the prefix if present.
         final var externalId = buildTypeId.startsWith("buildType:")
@@ -246,7 +241,9 @@ public class JwtTestController extends BaseController {
         requireEditProject(user, buildType.getProjectId());
         return new ResolvedSubject(
                 testSubject(buildType.getProject(), connectionId, buildType.getProjectId(), buildType.getInternalId()),
-                "JWT issued");
+                "JWT issued",
+                buildType.getProjectExternalId(), buildType.getProjectId(),
+                new JwtContext.BuildTypeIds(buildType.getExternalId(), buildType.getInternalId()));
     }
 
     /** A test token carries no branch or trigger, so only the connection prefix is optional. */
@@ -395,7 +392,8 @@ public class JwtTestController extends BaseController {
             addressGuard.requirePublicAddress(url);
         } catch (final DisallowedAddressException e) {
             throw new TestStepException(switch (e.reason()) {
-                case UNRESOLVED_HOST -> "Could not resolve host: " + e.host();
+                case UNPARSEABLE_URL -> "serviceUrl could not be parsed: " + e.target();
+                case UNRESOLVED_HOST -> "Could not resolve host: " + e.target();
                 case PRIVATE_ADDRESS -> "serviceUrl resolves to a private or link-local address — not allowed";
             });
         }

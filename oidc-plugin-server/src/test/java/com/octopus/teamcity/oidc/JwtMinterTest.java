@@ -38,16 +38,16 @@ class JwtMinterTest {
         minter = new JwtMinter(TestJwtKeyManagerFactory.create(serverPaths));
     }
 
-    private static JwtContext context(final String buildTypeExternalId,
-                                      final String buildTypeInternalId,
-                                      final String branch) {
+    private static JwtContext context(final JwtContext.BuildTypeIds buildType, final String branch) {
         return new JwtContext("project:project7:build_type:bt42", "123-abc", "MyProject", "project7",
-                buildTypeExternalId, buildTypeInternalId, "vcsTrigger", branch);
+                buildType, "vcsTrigger", branch);
     }
+
+    private static final JwtContext.BuildTypeIds BUILD = new JwtContext.BuildTypeIds("MyProject_Build", "bt42");
 
     @Test
     void setsStandardClaims() throws Exception {
-        final var jwt = minter.mint(SETTINGS, ISSUER, context("MyProject_Build", "bt42", "refs/heads/main"), ISSUED_AT);
+        final var jwt = minter.mint(SETTINGS, ISSUER, context(BUILD, "refs/heads/main"), ISSUED_AT);
         final var claims = jwt.getJWTClaimsSet();
 
         assertThat(claims.getSubject()).isEqualTo("project:project7:build_type:bt42");
@@ -69,14 +69,14 @@ class JwtMinterTest {
 
     @Test
     void omitsBuildTypeClaimsWhenAbsent() throws Exception {
-        final var claims = minter.mint(SETTINGS, ISSUER, context(null, null, ""), ISSUED_AT).getJWTClaimsSet();
+        final var claims = minter.mint(SETTINGS, ISSUER, context(null, ""), ISSUED_AT).getJWTClaimsSet();
 
         assertThat(claims.getClaims()).doesNotContainKeys("build_type_external_id", "build_type_internal_id");
     }
 
     @Test
     void omitsBranchWhenEmpty() throws Exception {
-        final var claims = minter.mint(SETTINGS, ISSUER, context("MyProject_Build", "bt42", ""), ISSUED_AT).getJWTClaimsSet();
+        final var claims = minter.mint(SETTINGS, ISSUER, context(BUILD, ""), ISSUED_AT).getJWTClaimsSet();
 
         assertThat(claims.getClaims()).doesNotContainKey("branch");
     }
@@ -85,7 +85,7 @@ class JwtMinterTest {
     void signsWithTheSettingsAlgorithm() throws Exception {
         final var es256 = new IssuanceSettings("packages.octopushq.com", 10, "ES256", Set.of());
 
-        final var jwt = minter.mint(es256, ISSUER, context("MyProject_Build", "bt42", ""), ISSUED_AT);
+        final var jwt = minter.mint(es256, ISSUER, context(BUILD, ""), ISSUED_AT);
 
         assertThat(jwt.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
     }

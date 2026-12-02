@@ -127,6 +127,8 @@ sequenceDiagram
 
 > **Permissions:** The test endpoint requires `CHANGE_SERVER_SETTINGS` globally, plus `EDIT_PROJECT` for the specific project. On multi-node HA deployments, sticky sessions must be configured at the load balancer — the session holding the JWT is node-local.
 
+> **Private addresses:** The exchange step refuses a service URL whose host resolves to a loopback, site-local, link-local or wildcard address. The check is best-effort: it does not cover every private range, and the host is resolved again when the request is sent. Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns the check off everywhere the plugin makes it; use it only for local testing.
+
 ## Tokens for other plugins
 
 Another TeamCity plugin can get an OIDC token outside a build — for example, to list a relying party's resources while someone edits a form — without depending on this plugin. It calls TeamCity's `ProjectConnectionCredentialsManager.requestConnectionCredentials(project, connectionId, params)` with the id of an OIDC Identity Token connection.
