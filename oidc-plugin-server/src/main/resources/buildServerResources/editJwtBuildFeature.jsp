@@ -5,7 +5,6 @@
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
 <%@ page import="com.octopus.teamcity.oidc.EditorSupport" %>
-<%@ page import="com.octopus.teamcity.oidc.JwtBuildFeature" %>
 <%@ page import="com.octopus.teamcity.oidc.OidcConnection" %>
 <%@ page import="jetbrains.buildServer.serverSide.auth.Permission" %>
 <%@ page import="jetbrains.buildServer.users.SUser" %>
@@ -35,7 +34,7 @@
     // all Jasper versions; calling a record accessor (${c.id()}) needs method-invocation
     // support that TC's bundled Jasper may not provide at Java 8 source level.
     final java.util.List<OidcConnection> jwtConnectionsRaw =
-            JwtBuildFeature.availableConnectionsFor(request.getParameter("id"));
+            EditorSupport.oidcConnectionsFor(request.getParameter("id"));
     final java.util.List<java.util.Map<String, String>> jwtConnections = new java.util.ArrayList<>();
     for (final OidcConnection conn : jwtConnectionsRaw) {
         final java.util.Map<String, String> view = new java.util.HashMap<>();

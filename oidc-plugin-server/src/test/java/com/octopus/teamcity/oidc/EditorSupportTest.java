@@ -24,6 +24,7 @@ class EditorSupportTest {
 
     @Mock ProjectManager projectManager;
     @Mock SProject project;
+    @Mock OidcConnectionsManager connectionsManager;
     @TempDir File tempDir;
 
     private OidcSettingsManager settingsManager;
@@ -38,7 +39,7 @@ class EditorSupportTest {
         final var server = mock(SBuildServer.class);
         lenient().when(server.getRootUrl()).thenReturn(rootUrl);
         lenient().when(server.getProjectManager()).thenReturn(projectManager);
-        new EditorSupport(server, new OidcIssuerUrlProvider(server, settingsManager), settingsManager);
+        new EditorSupport(server, new OidcIssuerUrlProvider(server, settingsManager), settingsManager, connectionsManager);
     }
 
     @Test
@@ -99,5 +100,23 @@ class EditorSupportTest {
         install("http://tc.example.com");
 
         assertThat(EditorSupport.isRootUrlHttps()).isFalse();
+    }
+
+    @Test
+    void oidcConnectionsForTemplateResolvesViaTemplateProject() {
+        final var connection = new OidcConnection("conn", "project3", "Octopus prod",
+                new IssuanceSettings("api://audience", 10, "RS256", java.util.Set.of()), "jwt.token");
+        final var template = mock(BuildTypeTemplate.class);
+        when(template.getProject()).thenReturn(project);
+        when(projectManager.findBuildTypeTemplateByExternalId("MyTemplate")).thenReturn(template);
+        when(connectionsManager.listAvailable(project)).thenReturn(java.util.List.of(connection));
+
+        assertThat(EditorSupport.oidcConnectionsFor("template:MyTemplate")).containsExactly(connection);
+    }
+
+    @Test
+    void oidcConnectionsForIsEmptyWhenTheEditedIdIsUnknown() {
+        assertThat(EditorSupport.oidcConnectionsFor("buildType:Missing")).isEmpty();
+        assertThat(EditorSupport.oidcConnectionsFor(null)).isEmpty();
     }
 }

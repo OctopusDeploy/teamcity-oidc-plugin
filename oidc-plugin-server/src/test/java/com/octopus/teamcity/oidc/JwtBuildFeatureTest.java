@@ -51,7 +51,7 @@ public class JwtBuildFeatureTest {
         lenient().when(buildServer.getProjectManager()).thenReturn(projectManager);
         lenient().when(projectManager.getRootProject()).thenReturn(rootProject);
         lenient().when(projectManager.getProjects()).thenReturn(List.of(rootProject));
-        new EditorSupport(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir));
+        new EditorSupport(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir), oidcConnectionsManager);
         feature = new JwtBuildFeature(pluginDescriptor, buildServer,
                 providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),
                 oidcConnectionsManager);
@@ -371,19 +371,6 @@ public class JwtBuildFeatureTest {
                 .contains("var: %octopus.token%");
         assertThat(feature.describeParameters(Map.of()))
                 .contains("var: %jwt.token%");
-    }
-
-    @Test
-    public void availableConnectionsForTemplateResolvesViaTemplateProject() {
-        final var connection = new OidcConnection(CONNECTION_ID, CONNECTION_PROJECT_ID, "Octopus prod",
-                new IssuanceSettings("api://audience", 10, "RS256", Set.of()), "jwt.token");
-        final var template = mock(jetbrains.buildServer.serverSide.BuildTypeTemplate.class);
-        when(template.getProject()).thenReturn(project);
-        when(projectManager.findBuildTypeTemplateByExternalId("MyTemplate")).thenReturn(template);
-        when(oidcConnectionsManager.listAvailable(project)).thenReturn(List.of(connection));
-
-        assertThat(JwtBuildFeature.availableConnectionsFor("template:MyTemplate"))
-                .containsExactly(connection);
     }
 
     @Test
