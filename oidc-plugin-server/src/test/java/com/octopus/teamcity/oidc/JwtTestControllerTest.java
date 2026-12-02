@@ -288,6 +288,20 @@ public class JwtTestControllerTest {
     }
 
     @Test
+    void jwtStepSubjectTriggerTypeMatchesTheTriggerTypeClaim() throws Exception {
+        mockConnection(mockBuildType("MyProject_MyBuild", "bt42"), java.util.Set.of("trigger_type"));
+        final var session = createMockSession();
+        final var result = callStep(Map.of(
+            "step", "jwt", "algorithm", "RS256", "ttl_minutes", "10", "audience", "aud",
+            "buildTypeId", "buildType:MyProject_MyBuild", "connectionId", "PROJECT_EXT_12"
+        ), session);
+
+        final var claims = parseSessionToken(session, result.getAsString("tokenRef")).getJWTClaimsSet();
+        assertThat(claims.getSubject()).isEqualTo("project:project1:build_type:bt42:trigger_type:user");
+        assertThat(claims.getStringClaim("trigger_type")).isEqualTo("user");
+    }
+
+    @Test
     void jwtStepFailsWhenConnectionNotResolvable() throws Exception {
         final var buildType = mock(SBuildType.class);
         when(buildType.getProjectId()).thenReturn("project1");
