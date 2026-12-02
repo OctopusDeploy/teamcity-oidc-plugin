@@ -20,26 +20,28 @@ import java.util.stream.Collectors;
 final class IssuanceSettingsForm {
 
     static final Set<String> ALLOWED_ALGORITHMS = Set.of("RS256", "RS384", "ES256");
+    static final String DEFAULT_ALGORITHM = "RS256";
+    static final String DEFAULT_TTL_MINUTES = "10";
 
     private IssuanceSettingsForm() {
     }
 
     static @NotNull Map<String, String> defaultProperties() {
         final var defaults = new LinkedHashMap<String, String>();
-        defaults.put("algorithm", "RS256");
-        defaults.put("ttl_minutes", "10");
+        defaults.put("algorithm", DEFAULT_ALGORITHM);
+        defaults.put("ttl_minutes", DEFAULT_TTL_MINUTES);
         return defaults;
     }
 
     static @NotNull Collection<InvalidProperty> validate(@NotNull final Map<String, String> params,
                                                          final int maxTtlMinutes) {
         final Collection<InvalidProperty> errors = new ArrayList<>();
-        final var algorithm = params.getOrDefault("algorithm", "RS256");
+        final var algorithm = params.getOrDefault("algorithm", DEFAULT_ALGORITHM);
         if (!ALLOWED_ALGORITHMS.contains(algorithm)) {
             errors.add(new InvalidProperty("algorithm",
                     "Signing algorithm must be one of: " + String.join(", ", ALLOWED_ALGORITHMS)));
         }
-        final var ttlRaw = params.getOrDefault("ttl_minutes", "10");
+        final var ttlRaw = params.getOrDefault("ttl_minutes", DEFAULT_TTL_MINUTES);
         try {
             final var ttl = Integer.parseInt(ttlRaw);
             if (ttl < OidcSettings.MIN_TOKEN_LIFETIME_MINUTES || ttl > maxTtlMinutes) {
@@ -69,7 +71,7 @@ final class IssuanceSettingsForm {
         final var audience = params.getOrDefault("audience", "");
         return "sub: " + SubjectComposer.template(params.get("subject_dimensions"))
                 + "\naud: " + (audience.isBlank() ? "(issuer URL)" : audience)
-                + "\nttl: " + params.getOrDefault("ttl_minutes", "10") + "m"
-                + "\nalg: " + params.getOrDefault("algorithm", "RS256");
+                + "\nttl: " + params.getOrDefault("ttl_minutes", DEFAULT_TTL_MINUTES) + "m"
+                + "\nalg: " + params.getOrDefault("algorithm", DEFAULT_ALGORITHM);
     }
 }
