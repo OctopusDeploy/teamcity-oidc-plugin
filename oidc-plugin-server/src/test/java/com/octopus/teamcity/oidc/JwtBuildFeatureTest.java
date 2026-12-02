@@ -495,7 +495,7 @@ public class JwtBuildFeatureTest {
 
         assertThat(errors).filteredOn(e -> e.getPropertyName().equals("token_variable_name"))
                 .extracting(InvalidProperty::getInvalidReason)
-                .containsExactly("Another OIDC build feature on this build configuration already emits the "
+                .containsExactly("Another build feature on this build configuration already emits the "
                         + "variable 'artifactory.token'. Set a different variable name.");
     }
 }

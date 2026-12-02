@@ -195,7 +195,7 @@ public class JwtBuildFeature extends BuildFeature {
         final var candidateName = TokenVariableNameResolver.resolve(params, oidcConnectionsManager, bt.getProject());
         credentialsService.firstClash(bt, java.util.Set.of(candidateName), selfFeatureId).ifPresent(name ->
                 errors.add(new InvalidProperty("token_variable_name",
-                        "Another OIDC build feature on this build configuration already emits the "
+                        "Another build feature on this build configuration already emits the "
                                 + "variable '" + name + "'. Set a different variable name.")));
     }
 
