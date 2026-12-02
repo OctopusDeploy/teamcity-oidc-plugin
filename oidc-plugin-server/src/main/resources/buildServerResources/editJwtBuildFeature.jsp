@@ -22,6 +22,7 @@
 
     // OidcSettingsManager lives in the plugin's child Spring context, not TC's root web
     // context, so WebApplicationContextUtils can't see it. Use the static accessor instead.
+    pageContext.setAttribute("defaultTokenLifetimeMinutes", EditorSupport.defaultTokenLifetimeMinutes());
     pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
     pageContext.setAttribute("jwtIssuerUrl", EditorSupport.issuerUrl());
 
@@ -106,7 +107,7 @@
         <th><label for="ttl_minutes">Token lifetime (minutes):</label></th>
         <td>
             <props:textProperty name="ttl_minutes" value="${propertiesBean.properties['ttl_minutes']}" style="width:5em;"/>
-            <span class="smallNote jwt-field-note">How long the JWT is valid for.<br/><span id="jwtTtlDefaultNote">Default: 10 minutes</span>; max: <c:out value="${maxTokenLifetimeMinutes}"/> minutes (<c:choose><c:when test="${currentUserCanConfigureMax}"><a href="${pageContext.request.contextPath}/admin/admin.html?item=jwtPlugin">configurable</a></c:when><c:otherwise>configurable by admins</c:otherwise></c:choose>).</span>
+            <span class="smallNote jwt-field-note">How long the JWT is valid for.<br/><span id="jwtTtlDefaultNote">Default: <c:out value="${defaultTokenLifetimeMinutes}"/> minutes</span>; max: <c:out value="${maxTokenLifetimeMinutes}"/> minutes (<c:choose><c:when test="${currentUserCanConfigureMax}"><a href="${pageContext.request.contextPath}/admin/admin.html?item=jwtPlugin">configurable</a></c:when><c:otherwise>configurable by admins</c:otherwise></c:choose>).</span>
             <span class="error" id="error_ttl_minutes"></span>
         </td>
     </tr>
@@ -353,7 +354,7 @@
             return {
                 connectionId: fromConn ? selectedConn : '',
                 algorithm: fromConn ? fromConn.algorithm : document.getElementById('algorithm').value,
-                ttl: fromConn ? fromConn.ttl : (document.getElementById('ttl_minutes').value || '10'),
+                ttl: fromConn ? fromConn.ttl : (document.getElementById('ttl_minutes').value || '${defaultTokenLifetimeMinutes}'),
                 audience: fromConn ? fromConn.audience : document.getElementById('audience').value
             };
         };
@@ -453,8 +454,8 @@
                 restoreInline($aud);
                 restoreInline($alg);
                 restoreInline($subj);
-                $ttl.attr('placeholder', '10').prop('readonly', false).removeClass('jwt-locked');
-                $j('#jwtTtlDefaultNote').text('Default: 10 minutes');
+                $ttl.attr('placeholder', '${defaultTokenLifetimeMinutes}').prop('readonly', false).removeClass('jwt-locked');
+                $j('#jwtTtlDefaultNote').text('Default: ${defaultTokenLifetimeMinutes} minutes');
                 $aud.prop('readonly', false).removeClass('jwt-locked');
                 $alg.prop('disabled', false).removeClass('jwt-locked');
                 const subjectDimensions = $subj.val().split(',').filter(s => s.length > 0);

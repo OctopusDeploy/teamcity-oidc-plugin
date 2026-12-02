@@ -20,8 +20,8 @@ import java.util.stream.Collectors;
 final class IssuanceSettingsForm {
 
     static final Set<String> ALLOWED_ALGORITHMS = Set.of("RS256", "RS384", "ES256");
-    static final String DEFAULT_ALGORITHM = "RS256";
-    static final String DEFAULT_TTL_MINUTES = "10";
+    private static final String DEFAULT_ALGORITHM = IssuanceSettings.DEFAULT_ALGORITHM;
+    private static final String DEFAULT_TTL_MINUTES = String.valueOf(IssuanceSettings.DEFAULT_TTL_MINUTES);
 
     private IssuanceSettingsForm() {
     }

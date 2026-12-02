@@ -72,30 +72,8 @@ final class SubjectComposer {
                                   @NotNull final String connectionProjectId,
                                   @NotNull final String connectionId) {
         final var raw = subjectDimensionsParam == null ? "" : subjectDimensionsParam.trim();
-        final boolean includeBranch;
-        final boolean includeTriggerType;
-        final boolean includeConnection;
-        if (raw.isEmpty()) {
-            includeBranch = false;
-            includeTriggerType = false;
-            includeConnection = false;
-        } else {
-            final var dims = Arrays.asList(raw.split("\\s*,\\s*"));
-            includeBranch = dims.contains("branch");
-            includeTriggerType = dims.contains("trigger_type");
-            includeConnection = dims.contains("connection");
-        }
-        final var sb = new StringBuilder();
-        if (includeConnection) {
-            sb.append("connection_project:");
-            sb.append(connectionProjectId);
-            sb.append(":connection:");
-            sb.append(connectionId);
-            sb.append(":");
-        }
-        sb.append("project:<project_id>:build_type:<build_type_id>");
-        if (includeBranch) sb.append(":branch:<branch>");
-        if (includeTriggerType) sb.append(":trigger_type:<trigger_type>");
-        return sb.toString();
+        final Set<String> dimensions = raw.isEmpty() ? Set.of() : Set.copyOf(Arrays.asList(raw.split("\\s*,\\s*")));
+        return compose(dimensions, Optional.of(new ConnectionIdentity(connectionId, connectionProjectId)),
+                "<project_id>", "<build_type_id>", "<branch>", "<trigger_type>");
     }
 }

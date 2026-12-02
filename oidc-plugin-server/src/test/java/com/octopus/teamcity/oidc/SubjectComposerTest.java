@@ -53,4 +53,29 @@ class SubjectComposerTest {
                 Optional.of(new ConnectionIdentity("octopus-oidc", "project3")), "project7", "bt42", "", "user"))
                 .isEqualTo("connection_project:project3:connection:octopus-oidc:project:project7:build_type:bt42");
     }
+
+    @Test
+    void templateWithoutDimensionsIsProjectAndBuildType() {
+        assertThat(SubjectComposer.template(null)).isEqualTo("project:<project_id>:build_type:<build_type_id>");
+        assertThat(SubjectComposer.template("  ")).isEqualTo("project:<project_id>:build_type:<build_type_id>");
+    }
+
+    @Test
+    void templateAppendsEveryDimensionInTheFixedOrder() {
+        assertThat(SubjectComposer.template("trigger_type, branch ,connection"))
+                .isEqualTo("connection_project:<connection_project_id>:connection:<connection_id>:"
+                        + "project:<project_id>:build_type:<build_type_id>:branch:<branch>:trigger_type:<trigger_type>");
+    }
+
+    @Test
+    void templateUsesTheGivenConnectionIds() {
+        assertThat(SubjectComposer.template("connection", "project3", "conn1"))
+                .isEqualTo("connection_project:project3:connection:conn1:project:<project_id>:build_type:<build_type_id>");
+    }
+
+    @Test
+    void templateToleratesRepeatedAndUnknownDimensions() {
+        assertThat(SubjectComposer.template("branch,branch,bogus"))
+                .isEqualTo("project:<project_id>:build_type:<build_type_id>:branch:<branch>");
+    }
 }

@@ -9,13 +9,14 @@
     per page.
 --%>
 <%
+    pageContext.setAttribute("defaultTokenLifetimeMinutes", EditorSupport.defaultTokenLifetimeMinutes());
     pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
 %>
 <tr>
     <th><nobr><label for="ttl_minutes">Token lifetime (minutes):</label></nobr></th>
     <td>
         <props:textProperty name="ttl_minutes" style="width:5em;"/>
-        <span class="smallNote">How long the JWT is valid for.<br/>Default: 10 minutes; max: <c:out value="${maxTokenLifetimeMinutes}"/> minutes.</span>
+        <span class="smallNote">How long the JWT is valid for.<br/>Default: <c:out value="${defaultTokenLifetimeMinutes}"/> minutes; max: <c:out value="${maxTokenLifetimeMinutes}"/> minutes.</span>
         <span class="error" id="error_ttl_minutes"></span>
     </td>
 </tr>
