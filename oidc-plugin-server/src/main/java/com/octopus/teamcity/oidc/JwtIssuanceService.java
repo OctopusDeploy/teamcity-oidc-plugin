@@ -140,7 +140,7 @@ public class JwtIssuanceService {
                              final Optional<OidcConnection> connection) {
         final var branchName = ClaimsResolver.resolveBranchName(build);
         final var triggerType = ClaimsResolver.resolveTriggerType(build.getTriggeredBy());
-        final var subject = SubjectComposer.compose(settings.subjectDimensions(), connection,
+        final var subject = SubjectComposer.compose(settings.subjectDimensions(), connection.map(OidcConnection::identity),
                 build.getProjectId(), build.getBuildTypeId(), branchName, triggerType);
 
         final var context = new JwtContext(subject, build.getBuildId() + "-" + UUID.randomUUID(),

@@ -121,7 +121,7 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
         }
         final var issuerUrl = requireHttpsIssuerUrl();
 
-        final var subject = SubjectComposer.compose(settings.subjectDimensions(), Optional.of(connection),
+        final var subject = SubjectComposer.compose(settings.subjectDimensions(), Optional.of(connection.identity()),
                 scope.getProjectId(), buildType.map(SBuildType::getInternalId).orElse(null), "", TRIGGER_TYPE);
         final var issuedAt = Instant.now();
         final var expiry = issuedAt.plus(TTL_MINUTES, ChronoUnit.MINUTES);

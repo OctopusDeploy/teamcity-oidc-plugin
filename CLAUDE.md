@@ -141,10 +141,10 @@ until PORT=$(docker ps --format "{{.Names}}: {{.Ports}}" | grep teamcity | grep 
 `.getBean(MyPluginBean.class)` on it throws "No WebApplicationContext found" at runtime even
 though the JSP compiles cleanly.
 
-To expose a plugin bean to its JSP, add a static accessor on a class the plugin already
-registers as a Spring bean (e.g. `JwtBuildFeature`), assign the bean to a `static volatile`
-field in the constructor, and call the accessor from the JSP. See
-`JwtBuildFeature.maxTokenLifetimeMinutes()` for the pattern.
+To expose a plugin bean to its JSP, add a static accessor to `EditorSupport`, which the plugin
+registers as a Spring bean for this purpose: take the bean as a constructor parameter, assign it
+to a `static volatile` field, and call the accessor from the JSP. See
+`EditorSupport.maxTokenLifetimeMinutes()` for the pattern.
 
 ## TeamCity's built-in escaping
 

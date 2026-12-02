@@ -3,6 +3,7 @@ package com.octopus.teamcity.oidc;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
 
@@ -23,6 +24,9 @@ import java.util.Set;
  */
 final class SubjectComposer {
 
+    static final Set<String> ALLOWED_ON_BUILD_FEATURES = Set.of("branch", "trigger_type");
+    static final Set<String> ALLOWED_ON_CONNECTIONS = Set.of("branch", "trigger_type", "connection");
+
     private SubjectComposer() {
     }
 
@@ -32,7 +36,7 @@ final class SubjectComposer {
      * @param triggerType appended when the {@code trigger_type} dimension is set
      */
     static @NotNull String compose(@NotNull final Set<String> dimensions,
-                                   @NotNull final Optional<OidcConnection> connection,
+                                   @NotNull final Optional<ConnectionIdentity> connection,
                                    @NotNull final String projectId,
                                    @Nullable final String buildTypeId,
                                    @NotNull final String branchName,
@@ -53,5 +57,23 @@ final class SubjectComposer {
             sb.append(":trigger_type:").append(triggerType);
         }
         return sb.toString();
+    }
+
+    /**
+     * The {@code sub} a configuration produces, with placeholders, for previews and descriptions.
+     * The connection editor's subject preview (issuanceSettingsFields.jspf) mirrors this in
+     * JavaScript; change both together.
+     */
+    static @NotNull String template(@Nullable final String subjectDimensionsParam) {
+        return template(subjectDimensionsParam, "<connection_project_id>", "<connection_id>");
+    }
+
+    static @NotNull String template(@Nullable final String subjectDimensionsParam,
+                                  @NotNull final String connectionProjectId,
+                                  @NotNull final String connectionId) {
+        final var raw = subjectDimensionsParam == null ? "" : subjectDimensionsParam.trim();
+        final Set<String> dimensions = raw.isEmpty() ? Set.of() : Set.copyOf(Arrays.asList(raw.split("\\s*,\\s*")));
+        return compose(dimensions, Optional.of(new ConnectionIdentity(connectionId, connectionProjectId)),
+                "<project_id>", "<build_type_id>", "<branch>", "<trigger_type>");
     }
 }

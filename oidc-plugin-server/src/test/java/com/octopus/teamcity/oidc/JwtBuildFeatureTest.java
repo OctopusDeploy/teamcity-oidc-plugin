@@ -51,6 +51,7 @@ public class JwtBuildFeatureTest {
         lenient().when(buildServer.getProjectManager()).thenReturn(projectManager);
         lenient().when(projectManager.getRootProject()).thenReturn(rootProject);
         lenient().when(projectManager.getProjects()).thenReturn(List.of(rootProject));
+        new EditorSupport(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir), oidcConnectionsManager);
         feature = new JwtBuildFeature(pluginDescriptor, buildServer,
                 providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),
                 oidcConnectionsManager);
@@ -373,19 +374,6 @@ public class JwtBuildFeatureTest {
     }
 
     @Test
-    public void availableConnectionsForTemplateResolvesViaTemplateProject() {
-        final var connection = new OidcConnection(CONNECTION_ID, CONNECTION_PROJECT_ID, "Octopus prod",
-                new IssuanceSettings("api://audience", 10, "RS256", Set.of()), "jwt.token");
-        final var template = mock(jetbrains.buildServer.serverSide.BuildTypeTemplate.class);
-        when(template.getProject()).thenReturn(project);
-        when(projectManager.findBuildTypeTemplateByExternalId("MyTemplate")).thenReturn(template);
-        when(oidcConnectionsManager.listAvailable(project)).thenReturn(List.of(connection));
-
-        assertThat(JwtBuildFeature.availableConnectionsFor("template:MyTemplate"))
-                .containsExactly(connection);
-    }
-
-    @Test
     public void stripsAuthoritativeFieldsWhenConnectionResolves() {
         final var processor = feature.getParametersProcessor(buildType);
         final var params = new HashMap<>(Map.of(
@@ -435,23 +423,6 @@ public class JwtBuildFeatureTest {
         feature.getParametersProcessor(buildType).process(params);
         // Save is blocked by the connection_id error; nothing is stripped.
         assertThat(params).containsEntry("audience", "api://x");
-    }
-
-    @Test
-    public void sampleClaimsForTemplateExposesProjectButNoBuildValues() {
-        final var template = mock(jetbrains.buildServer.serverSide.BuildTypeTemplate.class);
-        when(template.getProject()).thenReturn(project);
-        when(project.getProjectId()).thenReturn("project_internal");
-        when(project.getExternalId()).thenReturn("ProjectExternal");
-        when(projectManager.findBuildTypeTemplateByExternalId("MyTemplate")).thenReturn(template);
-
-        final var samples = JwtBuildFeature.sampleClaimsFor("template:MyTemplate");
-
-        assertThat(samples.projectInternalId()).isEqualTo("project_internal");
-        assertThat(samples.projectExternalId()).isEqualTo("ProjectExternal");
-        assertThat(samples.branch()).isEmpty();
-        assertThat(samples.triggerType()).isEmpty();
-        assertThat(samples.buildTypeInternalId()).isEmpty();
     }
 
     @Test

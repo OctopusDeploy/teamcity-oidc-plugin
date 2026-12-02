@@ -4,15 +4,15 @@
 <%@ taglib prefix="l" tagdir="/WEB-INF/tags/layout" %>
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
-<%@ page import="com.octopus.teamcity.oidc.JwtBuildFeature" %>
+<%@ page import="com.octopus.teamcity.oidc.EditorSupport" %>
 <%@ page import="com.octopus.teamcity.oidc.OidcConnection" %>
 <%@ page import="jetbrains.buildServer.serverSide.auth.Permission" %>
 <%@ page import="jetbrains.buildServer.users.SUser" %>
 <%@ page import="jetbrains.buildServer.web.util.SessionUser" %>
 <%
-    pageContext.setAttribute("jwtRootUrlNeedsHttps", !JwtBuildFeature.isRootUrlHttps());
+    pageContext.setAttribute("jwtRootUrlNeedsHttps", !EditorSupport.isRootUrlHttps());
 
-    final JwtBuildFeature.SampleClaims jwtSamples = JwtBuildFeature.sampleClaimsFor(request.getParameter("id"));
+    final EditorSupport.SampleClaims jwtSamples = EditorSupport.sampleClaimsFor(request.getParameter("id"));
     pageContext.setAttribute("sampleBranch", jwtSamples.branch());
     pageContext.setAttribute("sampleTriggerType", jwtSamples.triggerType());
     pageContext.setAttribute("sampleHasVcsRoot", jwtSamples.hasVcsRoot());
@@ -22,8 +22,9 @@
 
     // OidcSettingsManager lives in the plugin's child Spring context, not TC's root web
     // context, so WebApplicationContextUtils can't see it. Use the static accessor instead.
-    pageContext.setAttribute("maxTokenLifetimeMinutes", JwtBuildFeature.maxTokenLifetimeMinutes());
-    pageContext.setAttribute("jwtIssuerUrl", JwtBuildFeature.issuerUrl());
+    pageContext.setAttribute("defaultTokenLifetimeMinutes", EditorSupport.defaultTokenLifetimeMinutes());
+    pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
+    pageContext.setAttribute("jwtIssuerUrl", EditorSupport.issuerUrl());
 
     final SUser editJwtCurrentUser = SessionUser.getUser(request);
     pageContext.setAttribute("currentUserCanConfigureMax",
@@ -34,7 +35,7 @@
     // all Jasper versions; calling a record accessor (${c.id()}) needs method-invocation
     // support that TC's bundled Jasper may not provide at Java 8 source level.
     final java.util.List<OidcConnection> jwtConnectionsRaw =
-            JwtBuildFeature.availableConnectionsFor(request.getParameter("id"));
+            EditorSupport.oidcConnectionsFor(request.getParameter("id"));
     final java.util.List<java.util.Map<String, String>> jwtConnections = new java.util.ArrayList<>();
     for (final OidcConnection conn : jwtConnectionsRaw) {
         final java.util.Map<String, String> view = new java.util.HashMap<>();
@@ -106,7 +107,7 @@
         <th><label for="ttl_minutes">Token lifetime (minutes):</label></th>
         <td>
             <props:textProperty name="ttl_minutes" value="${propertiesBean.properties['ttl_minutes']}" style="width:5em;"/>
-            <span class="smallNote jwt-field-note">How long the JWT is valid for.<br/><span id="jwtTtlDefaultNote">Default: 10 minutes</span>; max: <c:out value="${maxTokenLifetimeMinutes}"/> minutes (<c:choose><c:when test="${currentUserCanConfigureMax}"><a href="${pageContext.request.contextPath}/admin/admin.html?item=jwtPlugin">configurable</a></c:when><c:otherwise>configurable by admins</c:otherwise></c:choose>).</span>
+            <span class="smallNote jwt-field-note">How long the JWT is valid for.<br/><span id="jwtTtlDefaultNote">Default: <c:out value="${defaultTokenLifetimeMinutes}"/> minutes</span>; max: <c:out value="${maxTokenLifetimeMinutes}"/> minutes (<c:choose><c:when test="${currentUserCanConfigureMax}"><a href="${pageContext.request.contextPath}/admin/admin.html?item=jwtPlugin">configurable</a></c:when><c:otherwise>configurable by admins</c:otherwise></c:choose>).</span>
             <span class="error" id="error_ttl_minutes"></span>
         </td>
     </tr>
@@ -353,7 +354,7 @@
             return {
                 connectionId: fromConn ? selectedConn : '',
                 algorithm: fromConn ? fromConn.algorithm : document.getElementById('algorithm').value,
-                ttl: fromConn ? fromConn.ttl : (document.getElementById('ttl_minutes').value || '10'),
+                ttl: fromConn ? fromConn.ttl : (document.getElementById('ttl_minutes').value || '${defaultTokenLifetimeMinutes}'),
                 audience: fromConn ? fromConn.audience : document.getElementById('audience').value
             };
         };
@@ -453,8 +454,8 @@
                 restoreInline($aud);
                 restoreInline($alg);
                 restoreInline($subj);
-                $ttl.attr('placeholder', '10').prop('readonly', false).removeClass('jwt-locked');
-                $j('#jwtTtlDefaultNote').text('Default: 10 minutes');
+                $ttl.attr('placeholder', '${defaultTokenLifetimeMinutes}').prop('readonly', false).removeClass('jwt-locked');
+                $j('#jwtTtlDefaultNote').text('Default: ${defaultTokenLifetimeMinutes} minutes');
                 $aud.prop('readonly', false).removeClass('jwt-locked');
                 $alg.prop('disabled', false).removeClass('jwt-locked');
                 const subjectDimensions = $subj.val().split(',').filter(s => s.length > 0);

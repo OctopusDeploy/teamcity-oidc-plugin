@@ -42,7 +42,7 @@ public class OidcConnectionsManagerTest {
         lenient().when(buildServer.getRootUrl()).thenReturn("https://teamcity.example.com");
         final var issuerUrlProvider = new OidcIssuerUrlProvider(buildServer, new OidcSettingsManager(tempDir));
         final var settingsManager = new OidcSettingsManager(tempDir);
-        manager = new OidcConnectionsManager(teamcityOAuth, issuerUrlProvider, settingsManager);
+        manager = new OidcConnectionsManager(new ConnectionLookup(teamcityOAuth, issuerUrlProvider, settingsManager));
     }
 
     private OAuthConnectionDescriptor connection(final String id, final String projectId, final String name,
@@ -52,6 +52,7 @@ public class OidcConnectionsManagerTest {
         lenient().when(c.getProjectId()).thenReturn(projectId);
         lenient().when(c.getConnectionDisplayName()).thenReturn(name);
         lenient().when(c.getParameters()).thenReturn(params);
+        lenient().when(c.getProviderType()).thenReturn(TYPE);
         return c;
     }
 
@@ -74,7 +75,9 @@ public class OidcConnectionsManagerTest {
     @Test
     public void resolveReturnsConnectionWhenFound() {
         final var descriptor = connection(CONNECTION_ID, CONNECTION_PROJECT_ID, "First", Map.of("audience", "api://one"));
-        when(teamcityOAuth.findConnectionById(project, CONNECTION_ID)).thenReturn(descriptor);
+        when(project.getProjectId()).thenReturn(CONNECTION_PROJECT_ID);
+        when(project.getProjectPath()).thenReturn(List.of(project));
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, TYPE)).thenReturn(List.of(descriptor));
 
         final var result = manager.resolve(project, CONNECTION_ID);
 
@@ -85,7 +88,8 @@ public class OidcConnectionsManagerTest {
 
     @Test
     public void resolveReturnsEmptyWhenIdUnknown() {
-        when(teamcityOAuth.findConnectionById(project, "missing")).thenReturn(null);
+        when(project.getProjectPath()).thenReturn(List.of(project));
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, TYPE)).thenReturn(List.of());
 
         assertThat(manager.resolve(project, "missing")).isEmpty();
     }

@@ -8,13 +8,9 @@ import jetbrains.buildServer.web.openapi.PluginDescriptor;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Registers a TeamCity {@link OAuthProvider} of type {@value #TYPE} so admins can
@@ -27,7 +23,6 @@ public class OidcConnectionProvider extends OAuthProvider {
     public static final String TYPE = "oidc-identity-token";
     public static final String DISPLAY_NAME = "OIDC Identity Token";
 
-    private static final Set<String> ALLOWED_ALGORITHMS = Set.of("RS256", "RS384", "ES256");
 
     private final PluginDescriptor pluginDescriptor;
     private final OidcSettingsManager oidcSettingsManager;
@@ -59,10 +54,7 @@ public class OidcConnectionProvider extends OAuthProvider {
     @NotNull
     @Override
     public Map<String, String> getDefaultProperties() {
-        final var defaults = new LinkedHashMap<String, String>();
-        defaults.put("algorithm", "RS256");
-        defaults.put("ttl_minutes", "10");
-        return defaults;
+        return IssuanceSettingsForm.defaultProperties();
     }
 
     @NotNull
@@ -73,15 +65,8 @@ public class OidcConnectionProvider extends OAuthProvider {
 
     @NotNull
     public String describeConnection(@NotNull final Map<String, String> params) {
-        final var audience = params.getOrDefault("audience", "");
-        final var ttl = params.getOrDefault("ttl_minutes", "10");
-        final var algorithm = params.getOrDefault("algorithm", "RS256");
         final var variableName = TokenVariableNameResolver.resolve(params, Optional.empty());
-        return "sub: " + JwtBuildFeature.subjectTemplate(params.get("subject_dimensions"))
-                + "\naud: " + (audience.isBlank() ? "(issuer URL)" : audience)
-                + "\nttl: " + ttl + "m"
-                + "\nalg: " + algorithm
-                + "\nvar: %" + variableName + "%";
+        return IssuanceSettingsForm.describe(params) + "\nvar: %" + variableName + "%";
     }
 
     @Override
@@ -91,44 +76,11 @@ public class OidcConnectionProvider extends OAuthProvider {
 
     private Collection<InvalidProperty> validate(final Map<String, String> params) {
         final Collection<InvalidProperty> errors = new ArrayList<>();
-
         final var displayName = params.getOrDefault("displayName", "");
         if (displayName.isBlank()) {
             errors.add(new InvalidProperty("displayName", "Display name is required."));
         }
-
-        final var algorithm = params.getOrDefault("algorithm", "RS256");
-        if (!ALLOWED_ALGORITHMS.contains(algorithm)) {
-            errors.add(new InvalidProperty("algorithm",
-                    "Signing algorithm must be one of: " + String.join(", ", ALLOWED_ALGORITHMS)));
-        }
-
-        final var maxTtl = oidcSettingsManager.load().maxTokenLifetimeMinutes();
-        final var ttlRaw = params.getOrDefault("ttl_minutes", "10");
-        try {
-            final var ttl = Integer.parseInt(ttlRaw);
-            if (ttl < OidcSettings.MIN_TOKEN_LIFETIME_MINUTES || ttl > maxTtl) {
-                errors.add(new InvalidProperty("ttl_minutes",
-                        "Token lifetime must be between " + OidcSettings.MIN_TOKEN_LIFETIME_MINUTES
-                                + " and " + maxTtl + " minutes."));
-            }
-        } catch (final NumberFormatException e) {
-            errors.add(new InvalidProperty("ttl_minutes", "Token lifetime must be a valid integer."));
-        }
-
-        final var subjectDimensions = params.getOrDefault("subject_dimensions", "");
-        if (!subjectDimensions.isBlank()) {
-            final var unknown = Arrays.stream(subjectDimensions.split("\\s*,\\s*"))
-                    .filter(s -> !s.isBlank())
-                    .filter(s -> !JwtBuildFeature.SUBJECT_DIMENSIONS_ALLOWED_ON_CONNECTIONS.contains(s))
-                    .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
-            if (!unknown.isEmpty()) {
-                errors.add(new InvalidProperty("subject_dimensions",
-                        "Unknown subject dimension(s): " + String.join(", ", unknown)
-                                + ". Allowed: " + String.join(", ", JwtBuildFeature.SUBJECT_DIMENSIONS_ALLOWED_ON_CONNECTIONS)));
-            }
-        }
-
+        errors.addAll(IssuanceSettingsForm.validate(params, oidcSettingsManager.load().maxTokenLifetimeMinutes()));
         return errors;
     }
 
