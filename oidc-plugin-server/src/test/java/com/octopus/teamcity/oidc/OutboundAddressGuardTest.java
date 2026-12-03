@@ -2,9 +2,12 @@ package com.octopus.teamcity.oidc;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -107,5 +110,48 @@ class OutboundAddressGuardTest {
         assertThatThrownBy(() -> resolvingTo("20.53.126.234").requirePublicAddress("https://exa mple.com/"))
                 .isInstanceOf(DisallowedAddressException.class)
                 .extracting("reason").isEqualTo(DisallowedAddressException.Reason.UNPARSEABLE_URL);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fd00::1", "fc00::1", "100.64.0.1", "100.127.255.254", "0.1.2.3", "::127.0.0.1",
+            "64:ff9b::808:808", "255.255.255.255", "224.0.0.1", "ff02::1", "168.63.129.16",
+            "127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "fe80::1", "::1", "0.0.0.0"})
+    void refusesDeniedAddresses(final String address) {
+        assertRefused(resolvingTo(address), DisallowedAddressException.Reason.PRIVATE_ADDRESS, "artifactory.test");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"20.53.126.234", "8.8.8.8", "100.128.0.1", "2001:4860:4860::8888"})
+    void allowsPublicAddresses(final String address) {
+        assertThatCode(() -> resolvingTo(address).requirePublicAddress(URL)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void resolvePublicAddressReturnsTheCheckedAddress() throws Exception {
+        assertThat(resolvingTo("20.53.126.234").resolvePublicAddress(URL))
+                .isEqualTo(InetAddress.getByName("20.53.126.234"));
+    }
+
+    @Test
+    void resolvesOnlyOnce() throws Exception {
+        final var resolutions = new AtomicInteger();
+        final var guard = new OutboundAddressGuard(host -> {
+            resolutions.incrementAndGet();
+            return new InetAddress[]{InetAddress.getByName("20.53.126.234")};
+        });
+        guard.resolvePublicAddress(URL);
+        assertThat(resolutions).hasValue(1);
+    }
+
+    @Test
+    void refusesWhenAnyResolvedAddressIsDenied() {
+        assertRefused(resolvingTo("20.53.126.234", "10.0.0.1"), DisallowedAddressException.Reason.PRIVATE_ADDRESS, "artifactory.test");
+    }
+
+    @Test
+    void overrideReturnsAnAddressWithoutChecking() throws Exception {
+        System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
+        assertThat(resolvingTo("10.0.0.1").resolvePublicAddress(URL))
+                .isEqualTo(InetAddress.getByName("10.0.0.1"));
     }
 }

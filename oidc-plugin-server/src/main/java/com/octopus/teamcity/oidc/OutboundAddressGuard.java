@@ -6,14 +6,15 @@ import org.jetbrains.annotations.NotNull;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.util.List;
 
 /**
- * Refuses outbound calls to loopback, site-local, link-local and wildcard addresses, so a URL
- * entered in TeamCity cannot make the server call its own network.
+ * Refuses outbound calls to private, loopback, link-local, multicast, reserved and cloud-platform
+ * addresses (see {@link #DENIED}), so a URL entered in TeamCity cannot make the server call its own
+ * network.
  *
- * <p>The check is best-effort. It resolves the host itself, and the caller's HTTP client resolves
- * it again to connect, so a DNS record that changes between the two lookups can still reach a
- * refused address. It also checks only those four address classes, not every private range.
+ * <p>{@link #resolvePublicAddress} returns the address it checked. A caller that connects to that
+ * address is not exposed to a DNS change between the check and the connection.
  */
 public class OutboundAddressGuard {
 
@@ -28,6 +29,53 @@ public class OutboundAddressGuard {
         InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
+    private record Cidr(byte[] network, int prefixLength) {
+        static Cidr of(final String address, final int prefixLength) {
+            try {
+                return new Cidr(InetAddress.getByName(address).getAddress(), prefixLength);
+            } catch (final UnknownHostException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        boolean contains(final InetAddress address) {
+            final var bytes = address.getAddress();
+            if (bytes.length != network.length) {
+                return false;
+            }
+            final var wholeBytes = prefixLength / 8;
+            for (var i = 0; i < wholeBytes; i++) {
+                if (bytes[i] != network[i]) {
+                    return false;
+                }
+            }
+            final var remainingBits = prefixLength % 8;
+            if (remainingBits == 0) {
+                return true;
+            }
+            final var mask = (0xFF << (8 - remainingBits)) & 0xFF;
+            return (bytes[wholeBytes] & mask) == (network[wholeBytes] & mask);
+        }
+    }
+
+    private static final List<Cidr> DENIED = List.of(
+            Cidr.of("0.0.0.0", 8),
+            Cidr.of("10.0.0.0", 8),
+            Cidr.of("100.64.0.0", 10),
+            Cidr.of("127.0.0.0", 8),
+            Cidr.of("168.63.129.16", 32),
+            Cidr.of("169.254.0.0", 16),
+            Cidr.of("172.16.0.0", 12),
+            Cidr.of("192.168.0.0", 16),
+            Cidr.of("224.0.0.0", 4),
+            Cidr.of("240.0.0.0", 4),
+            Cidr.of("::", 96),
+            Cidr.of("64:ff9b::", 96),
+            Cidr.of("fc00::", 7),
+            Cidr.of("fe80::", 10),
+            Cidr.of("fec0::", 10),
+            Cidr.of("ff00::", 8));
+
     private final AddressResolver addressResolver;
 
     public OutboundAddressGuard() {
@@ -39,9 +87,15 @@ public class OutboundAddressGuard {
     }
 
     public void requirePublicAddress(@NotNull final String url) throws DisallowedAddressException {
-        if (Boolean.getBoolean(ALLOW_PRIVATE_ADDRESSES_PROPERTY)) {
-            return;
-        }
+        resolvePublicAddress(url);
+    }
+
+    /**
+     * Resolves the host of {@code url} once, refuses it if any resolved address is denied, and
+     * returns the first address. With {@link #ALLOW_PRIVATE_ADDRESSES_PROPERTY} set, the first
+     * address is returned without checking.
+     */
+    public @NotNull InetAddress resolvePublicAddress(@NotNull final String url) throws DisallowedAddressException {
         final String host;
         try {
             host = URI.create(url).getHost();
@@ -57,11 +111,16 @@ public class OutboundAddressGuard {
         } catch (final UnknownHostException e) {
             throw new DisallowedAddressException(DisallowedAddressException.Reason.UNRESOLVED_HOST, host);
         }
-        for (final var address : addresses) {
-            if (address.isLoopbackAddress() || address.isSiteLocalAddress()
-                    || address.isLinkLocalAddress() || address.isAnyLocalAddress()) {
-                throw new DisallowedAddressException(DisallowedAddressException.Reason.PRIVATE_ADDRESS, host);
+        if (addresses.length == 0) {
+            throw new DisallowedAddressException(DisallowedAddressException.Reason.UNRESOLVED_HOST, host);
+        }
+        if (!Boolean.getBoolean(ALLOW_PRIVATE_ADDRESSES_PROPERTY)) {
+            for (final var address : addresses) {
+                if (DENIED.stream().anyMatch(range -> range.contains(address))) {
+                    throw new DisallowedAddressException(DisallowedAddressException.Reason.PRIVATE_ADDRESS, host);
+                }
             }
         }
+        return addresses[0];
     }
 }

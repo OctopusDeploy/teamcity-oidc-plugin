@@ -843,6 +843,19 @@ public class JwtTestControllerTest {
     }
 
     @Test
+    void exchangeRefusesAnAddressOnlyTheDenyListCovers() throws Exception {
+        final var cgnatGuard = new OutboundAddressGuard(host -> new InetAddress[]{InetAddress.getByName("100.64.0.1")});
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, cgnatGuard);
+        final var result = callStep(Map.of(
+            "step", "exchange",
+            "serviceUrl", "https://artifactory.example.com", "audience", "aud"
+        ));
+        assertThat((Boolean) result.get("ok")).isFalse();
+        assertThat(result.getAsString("message"))
+                .isEqualTo("serviceUrl resolves to a private or link-local address — not allowed");
+    }
+
+    @Test
     void exchangeStepAllowsPrivateAddressWhenSystemPropertySet() throws Exception {
         System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
         try {
