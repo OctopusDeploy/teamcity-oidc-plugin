@@ -20,11 +20,15 @@ import static org.mockito.Mockito.when;
 
 class BuildCredentialsServiceTest {
 
-    /** A handler that emits fixed credentials and the parameter names in each feature's "names" parameter. */
+    /**
+     * A handler that emits fixed credentials and the parameter names in each feature's "names" parameter.
+     * When {@code nextFailure} is set, the next issue throws it instead.
+     */
     private static final class FakeHandler implements BuildCredentialsHandler {
         private final String type;
         private final BuildCredentials credentials;
         int issued;
+        RuntimeException nextFailure;
 
         FakeHandler(final String type, final BuildCredentials credentials) {
             this.type = type;
@@ -40,6 +44,11 @@ class BuildCredentialsServiceTest {
 
         @Override public @NotNull BuildCredentials issue(@NotNull final SBuild build) {
             issued++;
+            if (nextFailure != null) {
+                final var failure = nextFailure;
+                nextFailure = null;
+                throw failure;
+            }
             return credentials;
         }
     }
@@ -102,6 +111,18 @@ class BuildCredentialsServiceTest {
     }
 
     @Test
+    void doesNotCacheAFailedIssue() {
+        final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
+        a.nextFailure = new IllegalStateException("transient");
+        final var service = new BuildCredentialsService(List.of(a));
+        final var build = build(1, "type-a");
+
+        assertThatThrownBy(() -> service.credentialsFor(build)).hasMessage("transient");
+        assertThat(service.credentialsFor(build).secrets()).containsExactly(Map.entry("jwt.token", "t"));
+        assertThat(a.issued).isEqualTo(2);
+    }
+
+    @Test
     void failsWhenTwoHandlersEmitTheSameName() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("x", "first-secret"), Map.of()));
         final var b = new FakeHandler("type-b", new BuildCredentials(Map.of(), Map.of("x", "plain-value")));
@@ -112,6 +133,19 @@ class BuildCredentialsServiceTest {
                 .hasMessageContaining("'x'")
                 .hasMessageNotContaining("first-secret")
                 .hasMessageNotContaining("plain-value");
+    }
+
+    @Test
+    void sanitisesTheDuplicateNameInTheFailureMessage() {
+        final var name = "x\r\ny\tz";
+        final var a = new FakeHandler("type-a", new BuildCredentials(Map.of(name, "s"), Map.of()));
+        final var b = new FakeHandler("type-b", new BuildCredentials(Map.of(), Map.of(name, "v")));
+        final var service = new BuildCredentialsService(List.of(a, b));
+
+        assertThatThrownBy(() -> service.credentialsFor(build(7, "type-a", "type-b")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'x__y_z'")
+                .hasMessageNotContainingAny("\r", "\n", "\t");
     }
 
     @Test

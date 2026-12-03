@@ -27,10 +27,10 @@
             </list>
         </constructor-arg>
     </bean>
-    <bean id="jwtIssuanceCacheLifecycle" class="com.octopus.teamcity.oidc.BuildCredentialsCacheLifecycle" />
-    <bean id="jwtBuildStartContext" class="com.octopus.teamcity.oidc.BuildCredentialsStartContext" init-method="register" />
-    <bean id="jwtPasswordsProvider" class="com.octopus.teamcity.oidc.BuildCredentialsPasswordsProvider" init-method="register" />
-    <bean id="jwtBuildParametersProvider" class="com.octopus.teamcity.oidc.BuildCredentialsParametersProvider" init-method="register" />
+    <bean id="buildCredentialsCacheLifecycle" class="com.octopus.teamcity.oidc.BuildCredentialsCacheLifecycle" />
+    <bean id="buildCredentialsStartContext" class="com.octopus.teamcity.oidc.BuildCredentialsStartContext" init-method="register" />
+    <bean id="buildCredentialsPasswordsProvider" class="com.octopus.teamcity.oidc.BuildCredentialsPasswordsProvider" init-method="register" />
+    <bean id="buildCredentialsParametersProvider" class="com.octopus.teamcity.oidc.BuildCredentialsParametersProvider" init-method="register" />
     <bean id="jwtBuildFeatureAdminPage" class="com.octopus.teamcity.oidc.JwtBuildFeatureAdminPage"/>
     <bean id="outboundAddressGuard" class="com.octopus.teamcity.oidc.OutboundAddressGuard"/>
     <bean id="jwtTestController" class="com.octopus.teamcity.oidc.JwtTestController" destroy-method="destroy"/>
