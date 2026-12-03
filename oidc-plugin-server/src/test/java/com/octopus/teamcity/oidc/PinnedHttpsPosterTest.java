@@ -233,6 +233,69 @@ class PinnedHttpsPosterTest {
                 .hasMessageNotContaining("secret-jwt");
     }
 
+    /** Accepts one connection and writes a byte every 50 ms until the test ends. */
+    private void serveADrip(final byte[] head) {
+        serverThread = new Thread(() -> {
+            try (var socket = server.accept()) {
+                final var out = socket.getOutputStream();
+                out.write(head);
+                out.flush();
+                for (var i = 0; i < 200 && release.getCount() > 0; i++) {
+                    out.write('x');
+                    out.flush();
+                    Thread.sleep(50);
+                }
+            } catch (final IOException | InterruptedException ignored) {
+                // The client closes the connection when its deadline passes.
+            }
+        });
+        serverThread.start();
+    }
+
+    @Test
+    void enforcesTheReadTimeoutAsATotalAcrossSlowReads() {
+        final var connector = new RecordingConnector(server.getLocalPort());
+        serveADrip(response("HTTP/1.1 200 OK\r\n\r\n"));
+        final var start = System.nanoTime();
+
+        assertThatThrownBy(() -> post(connector, "https://h.example.com/token", "{}", SHORT_TIMEOUT))
+                .isInstanceOf(SocketTimeoutException.class);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    }
+
+    @Test
+    void enforcesTheConnectDeadlineAcrossSlowReadsDuringTheHandshake() throws Exception {
+        serveADrip(new byte[0]);
+        final var start = System.nanoTime();
+
+        try (var socket = new PinnedHttpsPoster.DeadlineSocket()) {
+            socket.connect(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), server.getLocalPort()));
+            socket.enforceDeadline(System.nanoTime() + SHORT_TIMEOUT.toNanos());
+            final var in = socket.getInputStream();
+
+            assertThatThrownBy(() -> {
+                while (in.read() != -1) {
+                    // Each byte arrives inside any per-read timeout.
+                }
+            }).isInstanceOf(SocketTimeoutException.class);
+        }
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    }
+
+    @Test
+    void timesOutTheTlsHandshakeWithASilentServer() {
+        serveSilently();
+        final var start = System.nanoTime();
+
+        assertThatThrownBy(() -> PinnedHttpsPoster.connectTls(InetAddress.getLoopbackAddress(),
+                server.getLocalPort(), "h.example.com", SHORT_TIMEOUT))
+                .isInstanceOf(SocketTimeoutException.class);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    }
+
     @Test
     void timesOutOnASilentServer() {
         final var connector = new RecordingConnector(server.getLocalPort());
