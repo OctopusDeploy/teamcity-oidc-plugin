@@ -17,6 +17,8 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.logging.Logger;
 
+import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
+
 public class RotationSettingsController extends BaseController {
     private static final Logger LOG = Logger.getLogger(RotationSettingsController.class.getName());
     static final String PATH = "/admin/jwtRotationSettings.html";
@@ -84,10 +86,6 @@ public class RotationSettingsController extends BaseController {
         LOG.info("JWT plugin: rotation settings updated (enabled=" + enabled + ", schedule=" + sanitize(cronSchedule) + ")");
         writeJson(response, "ok", "Settings saved");
         return null;
-    }
-
-    private static String sanitize(final String s) {
-        return s == null ? "" : s.replaceAll("[\\r\\n\\t]", "_");
     }
 
     private static void writeJson(final HttpServletResponse response, final String state, final String message) throws IOException {

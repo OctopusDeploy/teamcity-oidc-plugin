@@ -24,6 +24,8 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
+
 /**
  * Issues an OIDC token outside a build, to another plugin acting for the signed-in user — for
  * example to list a relying party's resources while a form is being edited. Reached through
@@ -242,10 +244,6 @@ public class OidcConnectionCredentialsFactory implements ConnectionCredentialsFa
     private String callerName() {
         final var user = securityContext.getAuthorityHolder().getAssociatedUser();
         return user == null ? "an unauthenticated caller" : "user '" + sanitize(user.getUsername()) + "'";
-    }
-
-    private static String sanitize(final String value) {
-        return value == null ? "" : value.replaceAll("[\\r\\n\\t]", "_");
     }
 
     private record OidcCredentials(@NotNull Map<String, String> properties) implements ConnectionCredentials {

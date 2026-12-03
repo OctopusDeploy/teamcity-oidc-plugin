@@ -9,6 +9,8 @@ import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
+
 /**
  * The effective OIDC issuance configuration for a single build, after defaults
  * and server-wide bounds have been applied. The source is either the build
@@ -62,7 +64,7 @@ public record IssuanceSettings(@NotNull String audience,
                 .collect(Collectors.toUnmodifiableSet());
         final var unknown = requested.stream()
                 .filter(s -> !SubjectComposer.ALLOWED_ON_CONNECTIONS.contains(s))
-                .map(IssuanceSettings::sanitize)
+                .map(LogSanitizer::sanitize)
                 .collect(Collectors.toUnmodifiableSet());
         if (!unknown.isEmpty()) {
             LOG.warning("JWT plugin: ignoring unrecognised subject dimensions: " + unknown);
@@ -70,9 +72,5 @@ public record IssuanceSettings(@NotNull String audience,
         return requested.stream()
                 .filter(SubjectComposer.ALLOWED_ON_CONNECTIONS::contains)
                 .collect(Collectors.toUnmodifiableSet());
-    }
-
-    private static String sanitize(final String s) {
-        return s == null ? "" : s.replaceAll("[\\r\\n\\t]", "_");
     }
 }

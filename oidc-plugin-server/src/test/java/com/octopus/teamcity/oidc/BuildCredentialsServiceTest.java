@@ -136,6 +136,19 @@ class BuildCredentialsServiceTest {
     }
 
     @Test
+    void sanitisesTheDuplicateNameInTheFailureMessage() {
+        final var name = "x\r\ny\tz";
+        final var a = new FakeHandler("type-a", new BuildCredentials(Map.of(name, "s"), Map.of()));
+        final var b = new FakeHandler("type-b", new BuildCredentials(Map.of(), Map.of(name, "v")));
+        final var service = new BuildCredentialsService(List.of(a, b));
+
+        assertThatThrownBy(() -> service.credentialsFor(build(7, "type-a", "type-b")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'x__y_z'")
+                .hasMessageNotContainingAny("\r", "\n", "\t");
+    }
+
+    @Test
     void doesNotIssueOrCacheForABuildWithoutCredentialFeatures() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
         final var service = new BuildCredentialsService(List.of(a));

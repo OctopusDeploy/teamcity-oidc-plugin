@@ -18,6 +18,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
+import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
+
 /**
  * The parameters every build feature type adds to a build, issued once per build and cached.
  *
@@ -102,7 +104,7 @@ public class BuildCredentialsService {
         for (final var entry : issued.entrySet()) {
             if (secrets.containsKey(entry.getKey()) || values.containsKey(entry.getKey())) {
                 throw new IllegalStateException("JWT plugin: two build features emit the parameter '"
-                        + entry.getKey() + "'. Edit the build features so each emits a different parameter name.");
+                        + sanitize(entry.getKey()) + "'. Edit the build features so each emits a different parameter name.");
             }
             target.put(entry.getKey(), entry.getValue());
         }

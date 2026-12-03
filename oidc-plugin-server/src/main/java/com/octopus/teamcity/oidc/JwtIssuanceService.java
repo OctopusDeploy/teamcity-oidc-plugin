@@ -15,6 +15,8 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
+
 /**
  * Issues one JWT per OIDC Identity Token build feature on a build, keyed by each feature's
  * effective variable name. {@link BuildCredentialsService} caches the result per build.
@@ -139,9 +141,5 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
             LOG.log(Level.SEVERE, "JWT plugin: JOSEException while signing JWT for build " + build.getBuildId(), e);
             throw new RuntimeException("JWT plugin: failed to sign token — check the TeamCity server log for details");
         }
-    }
-
-    private static String sanitize(final String s) {
-        return s == null ? "" : s.replaceAll("[\\r\\n\\t]", "_");
     }
 }
