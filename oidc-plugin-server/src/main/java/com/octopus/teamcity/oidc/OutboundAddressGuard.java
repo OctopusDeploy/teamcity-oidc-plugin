@@ -6,6 +6,7 @@ import org.jetbrains.annotations.NotNull;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -86,6 +87,27 @@ public class OutboundAddressGuard {
         this.addressResolver = addressResolver;
     }
 
+    /** Returns the embedded IPv4 address of an IPv4-mapped IPv6 address; other addresses are returned unchanged. */
+    private static InetAddress unmapIpv4(final InetAddress address) {
+        final var bytes = address.getAddress();
+        if (bytes.length != 16) {
+            return address;
+        }
+        for (var i = 0; i < 10; i++) {
+            if (bytes[i] != 0) {
+                return address;
+            }
+        }
+        if (bytes[10] != (byte) 0xFF || bytes[11] != (byte) 0xFF) {
+            return address;
+        }
+        try {
+            return InetAddress.getByAddress(Arrays.copyOfRange(bytes, 12, 16));
+        } catch (final UnknownHostException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public void requirePublicAddress(@NotNull final String url) throws DisallowedAddressException {
         resolvePublicAddress(url);
     }
@@ -116,7 +138,8 @@ public class OutboundAddressGuard {
         }
         if (!Boolean.getBoolean(ALLOW_PRIVATE_ADDRESSES_PROPERTY)) {
             for (final var address : addresses) {
-                if (DENIED.stream().anyMatch(range -> range.contains(address))) {
+                final var checked = unmapIpv4(address);
+                if (DENIED.stream().anyMatch(range -> range.contains(checked))) {
                     throw new DisallowedAddressException(DisallowedAddressException.Reason.PRIVATE_ADDRESS, host);
                 }
             }

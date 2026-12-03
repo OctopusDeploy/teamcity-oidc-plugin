@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -153,5 +154,20 @@ class OutboundAddressGuardTest {
         System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
         assertThat(resolvingTo("10.0.0.1").resolvePublicAddress(URL))
                 .isEqualTo(InetAddress.getByName("10.0.0.1"));
+    }
+
+    private static OutboundAddressGuard resolvingToMapped(final int a, final int b, final int c, final int d) {
+        final var bytes = new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, (byte) a, (byte) b, (byte) c, (byte) d};
+        return new OutboundAddressGuard(host -> new InetAddress[]{Inet6Address.getByAddress(null, bytes, -1)});
+    }
+
+    @Test
+    void refusesAnIpv4MappedIpv6AddressWhoseIpv4PartIsDenied() {
+        assertRefused(resolvingToMapped(169, 254, 169, 254), DisallowedAddressException.Reason.PRIVATE_ADDRESS, "artifactory.test");
+    }
+
+    @Test
+    void allowsAnIpv4MappedIpv6AddressWhoseIpv4PartIsPublic() {
+        assertThatCode(() -> resolvingToMapped(20, 53, 126, 234).requirePublicAddress(URL)).doesNotThrowAnyException();
     }
 }
