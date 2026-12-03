@@ -14,8 +14,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Builds a JWT's claims from issuance settings and a {@link JwtContext}, and signs it with the
- * plugin's current key for the settings' algorithm.
+ * Builds a JWT's claims from issuance settings and a {@link JwtContext}, or from an {@link SBuild}
+ * (subject, ids, branch and trigger type), and signs it with the plugin's current key for the
+ * settings' algorithm.
  */
 public class JwtMinter {
 

@@ -11,7 +11,7 @@ import java.util.List;
 
 /**
  * Refuses outbound calls to private, loopback, link-local, multicast, reserved and cloud-platform
- * addresses (see {@link #DENIED}), so a URL entered in TeamCity cannot make the server call its own
+ * addresses (see {@link #DENIED}). A URL entered in TeamCity cannot make the server call its own
  * network.
  *
  * <p>{@link #resolvePublicAddress} returns the address it checked. A caller that connects to that
@@ -21,8 +21,9 @@ public class OutboundAddressGuard {
 
     /**
      * Set to {@code true} to allow private addresses, for local development and manual testing
-     * where the relying party runs on the same machine or network. It turns off every check this
-     * guard makes, wherever the plugin uses it. Never set it in production.
+     * where the relying party runs on the same machine or network. It turns off the address-range
+     * check, wherever the plugin uses it; the URL must still parse and its host must still resolve.
+     * Never set it in production.
      */
     public static final String ALLOW_PRIVATE_ADDRESSES_PROPERTY = "teamcity.oidc.allowPrivateExchangeUrls";
 

@@ -127,7 +127,7 @@ sequenceDiagram
 
 > **Permissions:** The test endpoint requires `CHANGE_SERVER_SETTINGS` globally, plus `EDIT_PROJECT` for the specific project. On multi-node HA deployments, sticky sessions must be configured at the load balancer — the session holding the JWT is node-local.
 
-> **Private addresses:** The exchange step refuses a service URL whose host resolves to a loopback, site-local, link-local or wildcard address. The check is best-effort: it does not cover every private range, and the host is resolved again when the request is sent. Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns the check off everywhere the plugin makes it; use it only for local testing.
+> **Private addresses:** The exchange step refuses a service URL whose host resolves to any of these ranges: private (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), loopback, link-local, carrier-grade NAT (100.64.0.0/10), 0.0.0.0/8, IPv6 unique-local (fc00::/7) and site-local, IPv4-compatible and NAT64 (64:ff9b::/96) addresses, multicast, reserved (240.0.0.0/4), and Azure's WireServer (168.63.129.16). An IPv4-mapped IPv6 address is checked as its IPv4 address. Test Connection resolves the host again when it sends the request. Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns off the address-range check; the URL must still parse and its host must still resolve. Use it only for local testing.
 
 ## Tokens for other plugins
 

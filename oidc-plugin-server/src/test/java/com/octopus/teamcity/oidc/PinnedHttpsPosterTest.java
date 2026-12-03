@@ -3,10 +3,13 @@ package com.octopus.teamcity.oidc;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import javax.net.ssl.SNIHostName;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -266,35 +269,15 @@ class PinnedHttpsPosterTest {
     }
 
     @Test
-    void enforcesTheConnectDeadlineAcrossSlowReadsDuringTheHandshake() throws Exception {
+    void deadlineSocketBoundsAMultiReadRecordByTheLatestDeadline() throws Exception {
         serveADrip(new byte[0]);
         final var start = System.nanoTime();
 
         try (var socket = new PinnedHttpsPoster.DeadlineSocket()) {
-            socket.connect(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), server.getLocalPort()));
-            socket.enforceDeadline(System.nanoTime() + SHORT_TIMEOUT.toNanos());
-            final var in = socket.getInputStream();
-
-            assertThatThrownBy(() -> {
-                while (in.read() != -1) {
-                    // Each byte arrives inside any per-read timeout.
-                }
-            }).isInstanceOf(SocketTimeoutException.class);
-        }
-
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
-    }
-
-    @Test
-    void boundsOneMultiReadRecordByTheResponseDeadline() throws Exception {
-        serveADrip(new byte[0]);
-        final var start = System.nanoTime();
-
-        try (var socket = new PinnedHttpsPoster.DeadlineSocket()) {
-            socket.connect(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), server.getLocalPort()));
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), server.getLocalPort()));
             socket.enforceDeadline(System.nanoTime() + TIMEOUT.toNanos());
             socket.enforceDeadline(System.nanoTime() + SHORT_TIMEOUT.toNanos());
-            final var record = new java.io.DataInputStream(socket.getInputStream());
+            final var record = new DataInputStream(socket.getInputStream());
 
             // Like a TLS record: one call that loops over raw reads, each of which gets a byte in time.
             assertThatThrownBy(() -> record.readFully(new byte[1000]))
@@ -323,5 +306,30 @@ class PinnedHttpsPosterTest {
 
         assertThatThrownBy(() -> post(connector, "https://h.example.com/token", "{}", SHORT_TIMEOUT))
                 .isInstanceOf(SocketTimeoutException.class);
+    }
+
+    @Test
+    void failsWithAnIoExceptionNamingTheHostWhenTheHostCannotBeSentAsSni() throws Exception {
+        serveSilently();
+        final var uri = URI.create("https://h.example.com.:" + server.getLocalPort() + "/token");
+
+        assertThatThrownBy(() -> new PinnedHttpsPoster().postJson(InetAddress.getLoopbackAddress(), uri,
+                "secret-jwt", TIMEOUT, TIMEOUT))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("h.example.com.")
+                .hasMessageNotContaining("secret-jwt");
+    }
+
+    @Test
+    void sendsTheHostNameAsSni() throws Exception {
+        assertThat(PinnedHttpsPoster.serverNames("h.example.com"))
+                .extracting(name -> ((SNIHostName) name).getAsciiName())
+                .containsExactly("h.example.com");
+    }
+
+    @Test
+    void sendsNoSniForAnIpLiteral() throws Exception {
+        assertThat(PinnedHttpsPoster.serverNames("93.184.216.34")).isEmpty();
+        assertThat(PinnedHttpsPoster.serverNames("[2001:db8::1]")).isEmpty();
     }
 }

@@ -3,6 +3,7 @@ package com.octopus.teamcity.oidc;
 import org.jetbrains.annotations.NotNull;
 
 import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import java.io.ByteArrayOutputStream;
@@ -27,16 +28,18 @@ import java.util.regex.Pattern;
  * verification and the {@code Host} header.
  *
  * <p>{@code HttpClient} and {@code HttpsURLConnection} resolve the host themselves and restrict the
- * {@code Host} header, so this is a small HTTP/1.0 client over a socket. HTTP/1.0 makes the server
+ * {@code Host} header. This is a small HTTP/1.0 client over a socket. HTTP/1.0 makes the server
  * send a plain body and close the connection, which avoids chunked decoding. A redirect is returned
  * to the caller, never followed.
  */
 public class PinnedHttpsPoster {
 
     private static final int MAX_BODY_BYTES = 64 * 1024;
-    private static final int MAX_HEAD_BYTES = 16 * 1024;
+    /** Read allowance for the status line and headers, on top of {@link #MAX_BODY_BYTES}. */
+    private static final int HEAD_ALLOWANCE_BYTES = 16 * 1024;
     private static final int HTTPS_PORT = 443;
     private static final Pattern STATUS_LINE = Pattern.compile("^HTTP/1\\.[01] (\\d{3})(?: .*)?$");
+    private static final Pattern IPV4_LITERAL = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
     private static final byte[] HEAD_TERMINATOR = {'\r', '\n', '\r', '\n'};
 
     public record Response(int status, @NotNull String body) {
@@ -61,10 +64,9 @@ public class PinnedHttpsPoster {
      * Posts {@code json} to {@code uri} over a connection to {@code address}. {@code connectTimeout}
      * is the total time allowed for the TCP connect and the TLS handshake; {@code readTimeout} is
      * the total time allowed from the end of that setup to the end of the response. Both are
-     * enforced on the raw socket, so a server that sends one TLS record a byte at a time is bounded
-     * too. Failures,
-     * including a missed deadline ({@link SocketTimeoutException}), are {@link IOException}s whose
-     * messages never contain the request body.
+     * enforced on the raw socket; a server that sends one TLS record a byte at a time is bounded
+     * too. Failures, including a missed deadline ({@link SocketTimeoutException}), are
+     * {@link IOException}s whose messages never contain the request body.
      */
     public @NotNull Response postJson(@NotNull final InetAddress address, @NotNull final URI uri,
                                       @NotNull final String json, @NotNull final Duration connectTimeout,
@@ -102,7 +104,7 @@ public class PinnedHttpsPoster {
     }
 
     private static byte[] readResponse(final Socket socket, final long deadlineNanos) throws IOException {
-        final var limit = MAX_HEAD_BYTES + MAX_BODY_BYTES;
+        final var limit = HEAD_ALLOWANCE_BYTES + MAX_BODY_BYTES;
         final var response = new ByteArrayOutputStream();
         final var in = socket.getInputStream();
         final var chunk = new byte[8192];
@@ -111,7 +113,7 @@ public class PinnedHttpsPoster {
         while ((read = in.read(chunk)) != -1) {
             response.write(chunk, 0, read);
             if (response.size() > limit) {
-                throw new IOException("Response is larger than " + MAX_BODY_BYTES + " bytes");
+                throw new IOException("Response is larger than " + limit + " bytes");
             }
             socket.setSoTimeout(millisUntil(deadlineNanos));
         }
@@ -164,7 +166,7 @@ public class PinnedHttpsPoster {
 
     /**
      * A socket whose every raw read is bounded by the current deadline. The TLS socket layers over
-     * it, so the handshake and each TLS record, which the TLS layer reads from the raw socket in
+     * it. The handshake and each TLS record, which the TLS layer reads from the raw socket in
      * several reads, share one deadline rather than getting a full timeout per read.
      */
     static final class DeadlineSocket extends Socket {
@@ -201,6 +203,18 @@ public class PinnedHttpsPoster {
         }
     }
 
+    /** The SNI names for {@code host}: none for an IP literal, which SNI does not carry. */
+    static List<SNIServerName> serverNames(final String host) throws IOException {
+        if (host.startsWith("[") || IPV4_LITERAL.matcher(host).matches()) {
+            return List.of();
+        }
+        try {
+            return List.of(new SNIHostName(host));
+        } catch (final IllegalArgumentException e) {
+            throw new IOException("Host name cannot be sent as TLS SNI: " + host, e);
+        }
+    }
+
     static Socket connectTls(final InetAddress address, final int port, final String host,
                              final Duration connectTimeout, final Duration readTimeout) throws IOException {
         final var connectDeadline = System.nanoTime() + connectTimeout.toNanos();
@@ -212,7 +226,10 @@ public class PinnedHttpsPoster {
                     .createSocket(plain, host, port, true);
             final var parameters = tls.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
-            parameters.setServerNames(List.of(new SNIHostName(host)));
+            final var serverNames = serverNames(host);
+            if (!serverNames.isEmpty()) {
+                parameters.setServerNames(serverNames);
+            }
             tls.setSSLParameters(parameters);
             tls.startHandshake();
             plain.enforceDeadline(System.nanoTime() + readTimeout.toNanos());
