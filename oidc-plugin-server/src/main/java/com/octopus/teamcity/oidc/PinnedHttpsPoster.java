@@ -43,7 +43,8 @@ public class PinnedHttpsPoster {
     }
 
     interface Connector {
-        Socket connect(InetAddress address, int port, String host, Duration connectTimeout) throws IOException;
+        Socket connect(InetAddress address, int port, String host, Duration connectTimeout, Duration readTimeout)
+                throws IOException;
     }
 
     private final Connector connector;
@@ -59,7 +60,9 @@ public class PinnedHttpsPoster {
     /**
      * Posts {@code json} to {@code uri} over a connection to {@code address}. {@code connectTimeout}
      * is the total time allowed for the TCP connect and the TLS handshake; {@code readTimeout} is
-     * the total time allowed from sending the request to the end of the response. Failures,
+     * the total time allowed from the end of that setup to the end of the response. Both are
+     * enforced on the raw socket, so a server that sends one TLS record a byte at a time is bounded
+     * too. Failures,
      * including a missed deadline ({@link SocketTimeoutException}), are {@link IOException}s whose
      * messages never contain the request body.
      */
@@ -72,7 +75,7 @@ public class PinnedHttpsPoster {
         }
         final var port = uri.getPort() == -1 ? HTTPS_PORT : uri.getPort();
 
-        try (var socket = connector.connect(address, port, host, connectTimeout)) {
+        try (var socket = connector.connect(address, port, host, connectTimeout, readTimeout)) {
             final var deadline = System.nanoTime() + readTimeout.toNanos();
             final var out = socket.getOutputStream();
             out.write(buildRequest(uri, host, port, json));
@@ -160,21 +163,18 @@ public class PinnedHttpsPoster {
     }
 
     /**
-     * A socket whose reads are bounded by one deadline while {@link #enforceDeadline} is active.
-     * The TLS handshake reads through the plain socket, so this bounds the whole handshake rather
-     * than each read.
+     * A socket whose every raw read is bounded by the current deadline. The TLS socket layers over
+     * it, so the handshake and each TLS record, which the TLS layer reads from the raw socket in
+     * several reads, share one deadline rather than getting a full timeout per read.
      */
     static final class DeadlineSocket extends Socket {
         private volatile long deadlineNanos;
         private volatile boolean enforcing;
 
+        /** Replaces the deadline that bounds every later read. */
         void enforceDeadline(final long deadlineNanos) {
             this.deadlineNanos = deadlineNanos;
             this.enforcing = true;
-        }
-
-        void stopEnforcingDeadline() {
-            enforcing = false;
         }
 
         @Override
@@ -202,12 +202,12 @@ public class PinnedHttpsPoster {
     }
 
     static Socket connectTls(final InetAddress address, final int port, final String host,
-                             final Duration connectTimeout) throws IOException {
-        final var deadline = System.nanoTime() + connectTimeout.toNanos();
+                             final Duration connectTimeout, final Duration readTimeout) throws IOException {
+        final var connectDeadline = System.nanoTime() + connectTimeout.toNanos();
         final var plain = new DeadlineSocket();
         try {
-            plain.connect(new InetSocketAddress(address, port), millisUntil(deadline));
-            plain.enforceDeadline(deadline);
+            plain.connect(new InetSocketAddress(address, port), millisUntil(connectDeadline));
+            plain.enforceDeadline(connectDeadline);
             final var tls = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
                     .createSocket(plain, host, port, true);
             final var parameters = tls.getSSLParameters();
@@ -215,7 +215,7 @@ public class PinnedHttpsPoster {
             parameters.setServerNames(List.of(new SNIHostName(host)));
             tls.setSSLParameters(parameters);
             tls.startHandshake();
-            plain.stopEnforcingDeadline();
+            plain.enforceDeadline(System.nanoTime() + readTimeout.toNanos());
             return tls;
         } catch (final IOException | RuntimeException e) {
             plain.close();

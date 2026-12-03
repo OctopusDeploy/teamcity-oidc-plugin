@@ -114,7 +114,8 @@ class PinnedHttpsPosterTest {
 
         @Override
         public Socket connect(final InetAddress address, final int port, final String host,
-                              final Duration connectTimeout) throws IOException {
+                              final Duration connectTimeout, final Duration readTimeout)
+                throws IOException {
             addresses.add(address);
             hosts.add(host);
             ports.add(port);
@@ -285,12 +286,31 @@ class PinnedHttpsPosterTest {
     }
 
     @Test
+    void boundsOneMultiReadRecordByTheResponseDeadline() throws Exception {
+        serveADrip(new byte[0]);
+        final var start = System.nanoTime();
+
+        try (var socket = new PinnedHttpsPoster.DeadlineSocket()) {
+            socket.connect(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), server.getLocalPort()));
+            socket.enforceDeadline(System.nanoTime() + TIMEOUT.toNanos());
+            socket.enforceDeadline(System.nanoTime() + SHORT_TIMEOUT.toNanos());
+            final var record = new java.io.DataInputStream(socket.getInputStream());
+
+            // Like a TLS record: one call that loops over raw reads, each of which gets a byte in time.
+            assertThatThrownBy(() -> record.readFully(new byte[1000]))
+                    .isInstanceOf(SocketTimeoutException.class);
+        }
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    }
+
+    @Test
     void timesOutTheTlsHandshakeWithASilentServer() {
         serveSilently();
         final var start = System.nanoTime();
 
         assertThatThrownBy(() -> PinnedHttpsPoster.connectTls(InetAddress.getLoopbackAddress(),
-                server.getLocalPort(), "h.example.com", SHORT_TIMEOUT))
+                server.getLocalPort(), "h.example.com", SHORT_TIMEOUT, TIMEOUT))
                 .isInstanceOf(SocketTimeoutException.class);
 
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
