@@ -54,7 +54,17 @@ public class JwtBuildFeatureTest {
         new EditorSupport(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir), oidcConnectionsManager);
         feature = new JwtBuildFeature(pluginDescriptor, buildServer,
                 providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),
-                oidcConnectionsManager);
+                oidcConnectionsManager, credentialsServiceWith(oidcConnectionsManager));
+    }
+
+    /** A credentials service with the real OIDC handler, plus any extra handlers. */
+    private BuildCredentialsService credentialsServiceWith(final OidcConnectionsManager connections,
+                                                           final BuildCredentialsHandler... extra) {
+        final var handlers = new java.util.ArrayList<BuildCredentialsHandler>();
+        handlers.add(new JwtIssuanceService(providerFor("https://teamcity.example.com"), mock(JwtMinter.class),
+                new OidcSettingsManager(tempDir), connections));
+        handlers.addAll(List.of(extra));
+        return new BuildCredentialsService(handlers);
     }
 
     private SBuildServer buildServerWithRootUrl(final String url) {
@@ -69,7 +79,8 @@ public class JwtBuildFeatureTest {
 
     private JwtBuildFeature newFeature(final String rootUrl) {
         return new JwtBuildFeature(pluginDescriptor, buildServerWithRootUrl(rootUrl),
-                providerFor(rootUrl), new OidcSettingsManager(tempDir), mock(OidcConnectionsManager.class));
+                providerFor(rootUrl), new OidcSettingsManager(tempDir), mock(OidcConnectionsManager.class),
+                credentialsServiceWith(mock(OidcConnectionsManager.class)));
     }
 
     @Test
@@ -455,5 +466,36 @@ public class JwtBuildFeatureTest {
                 .singleElement()
                 .extracting(InvalidProperty::getPropertyName)
                 .isEqualTo("subject_dimensions");
+    }
+
+    @Test
+    public void rejectsAVariableNameAnotherFeatureTypeEmits() {
+        final var otherType = new BuildCredentialsHandler() {
+            @Override public String featureType() { return "type-b"; }
+            @Override public java.util.Set<String> parameterNames(final Map<String, String> featureParameters,
+                                                                   final jetbrains.buildServer.serverSide.SProject project) {
+                return java.util.Set.of("artifactory.token");
+            }
+            @Override public BuildCredentials issue(final jetbrains.buildServer.serverSide.SBuild build) {
+                return BuildCredentials.none();
+            }
+        };
+        final var otherFeature = mock(jetbrains.buildServer.serverSide.SBuildFeatureDescriptor.class);
+        when(otherFeature.getId()).thenReturn("OTHER_ID");
+        when(otherFeature.getParameters()).thenReturn(Map.of());
+        when(buildType.getBuildFeaturesOfType("oidc-plugin")).thenReturn(List.of());
+        when(buildType.getBuildFeaturesOfType("type-b")).thenReturn(List.of(otherFeature));
+        final var featureWithOtherType = new JwtBuildFeature(pluginDescriptor,
+                buildServerWithRootUrl("https://teamcity.example.com"), providerFor("https://teamcity.example.com"),
+                new OidcSettingsManager(tempDir), oidcConnectionsManager,
+                credentialsServiceWith(oidcConnectionsManager, otherType));
+
+        final var errors = featureWithOtherType.getParametersProcessor(buildType).process(new HashMap<>(Map.of(
+                "self_feature_id", "NEW_ID", "token_variable_name", "artifactory.token")));
+
+        assertThat(errors).filteredOn(e -> e.getPropertyName().equals("token_variable_name"))
+                .extracting(InvalidProperty::getInvalidReason)
+                .containsExactly("Another build feature on this build configuration already emits the "
+                        + "variable 'artifactory.token'. Set a different variable name.");
     }
 }

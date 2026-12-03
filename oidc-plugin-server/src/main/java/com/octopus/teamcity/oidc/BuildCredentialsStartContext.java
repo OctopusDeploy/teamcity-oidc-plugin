@@ -8,29 +8,29 @@ import org.jetbrains.annotations.NotNull;
 import java.util.logging.Logger;
 
 /**
- * Binds {@code jwt.token} as a shared parameter on the running build.
+ * Binds the build's credentials as shared parameters on the running build.
  */
-public class JwtBuildStartContext implements BuildStartContextProcessor {
-    private static final Logger LOG = Logger.getLogger(JwtBuildStartContext.class.getName());
+public class BuildCredentialsStartContext implements BuildStartContextProcessor {
+    private static final Logger LOG = Logger.getLogger(BuildCredentialsStartContext.class.getName());
 
     private final ExtensionHolder extensionHolder;
-    private final JwtIssuanceService issuanceService;
+    private final BuildCredentialsService credentialsService;
 
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
-    public JwtBuildStartContext(@NotNull final ExtensionHolder extensionHolder,
-                                @NotNull final JwtIssuanceService issuanceService) {
+    public BuildCredentialsStartContext(@NotNull final ExtensionHolder extensionHolder,
+                                        @NotNull final BuildCredentialsService credentialsService) {
         this.extensionHolder = extensionHolder;
-        this.issuanceService = issuanceService;
+        this.credentialsService = credentialsService;
     }
 
     public void register() {
         extensionHolder.registerExtension(BuildStartContextProcessor.class, this.getClass().getName(), this);
-        LOG.info("JWT plugin: JwtBuildStartContext registered as BuildStartContextProcessor");
+        LOG.info("JWT plugin: BuildCredentialsStartContext registered as BuildStartContextProcessor");
     }
 
     @Override
     public void updateParameters(@NotNull final BuildStartContext buildStartContext) {
         final var build = buildStartContext.getBuild();
-        issuanceService.tokensFor(build).forEach(buildStartContext::addSharedParameter);
+        credentialsService.credentialsFor(build).all().forEach(buildStartContext::addSharedParameter);
     }
 }

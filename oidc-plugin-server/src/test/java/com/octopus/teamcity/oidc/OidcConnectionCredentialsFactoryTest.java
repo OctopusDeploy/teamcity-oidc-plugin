@@ -234,7 +234,7 @@ class OidcConnectionCredentialsFactoryTest {
         when(build.getBuildTypeId()).thenReturn("bt42");
         final var issuanceService = new JwtIssuanceService(
                 issuerUrlProvider, new JwtMinter(keyManager), new OidcSettingsManager(tempDir), connectionsManager);
-        final var buildSubject = SignedJWT.parse(issuanceService.tokensFor(build).get("jwt.token"))
+        final var buildSubject = SignedJWT.parse(issuanceService.issue(build).secrets().get("jwt.token"))
                 .getJWTClaimsSet().getSubject();
 
         final var editTimeSubject = claimsOf(factory.requestCredentials(project, descriptor)).getSubject();

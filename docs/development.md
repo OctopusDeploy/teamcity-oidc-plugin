@@ -32,7 +32,7 @@ sequenceDiagram
     Spring->>TC: JwtKeyManagerServerLifecycle registers as BuildServerAdapter
     Spring->>TC: KeyRotationScheduler registers as BuildServerAdapter
     Spring->>TC: WellKnownPublicFilter.registerDelegate() — serves 503 until ready
-    Spring->>TC: JwtBuildStartContext.registerExtension() as BuildStartContextProcessor
+    Spring->>TC: BuildCredentialsStartContext.registerExtension() as BuildStartContextProcessor
 
     Note over Spring,Enc: Phase 2 — TeamCity server startup complete<br/>EncryptionManager encryption strategy now active
     TC->>KM: serverStartup() → notifyTeamCityServerStartupCompleted()

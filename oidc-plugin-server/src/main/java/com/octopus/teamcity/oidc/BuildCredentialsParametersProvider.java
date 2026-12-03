@@ -10,27 +10,27 @@ import java.util.Map;
 import java.util.logging.Logger;
 
 /**
- * Tells TC that the configured token variable(s) will be available for builds with the OIDC feature:
+ * Tells TC which credential parameters the build's features will provide:
  * <ul>
  *   <li>In emulation mode (queue / UI validation): returns a placeholder map so TC
- *       doesn't warn about token variables being undefined in build steps.</li>
+ *       doesn't warn about the parameters being undefined in build steps.</li>
  *   <li>In real-build mode: returns empty map, leaving no competing definition.
- *       The real JWTs are injected exclusively via
- *       {@link JwtBuildStartContext#updateParameters} → {@code addSharedParameter},
+ *       The real values are injected exclusively via
+ *       {@link BuildCredentialsStartContext#updateParameters} → {@code addSharedParameter},
  *       which is the sole source and therefore wins reliably.</li>
  * </ul>
  */
-public class JwtBuildParametersProvider extends AbstractBuildParametersProvider {
-    private static final Logger LOG = Logger.getLogger(JwtBuildParametersProvider.class.getName());
+public class BuildCredentialsParametersProvider extends AbstractBuildParametersProvider {
+    private static final Logger LOG = Logger.getLogger(BuildCredentialsParametersProvider.class.getName());
 
     private final ExtensionHolder extensionHolder;
-    private final JwtIssuanceService issuanceService;
+    private final BuildCredentialsService credentialsService;
 
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
-    public JwtBuildParametersProvider(@NotNull final ExtensionHolder extensionHolder,
-                                      @NotNull final JwtIssuanceService issuanceService) {
+    public BuildCredentialsParametersProvider(@NotNull final ExtensionHolder extensionHolder,
+                                              @NotNull final BuildCredentialsService credentialsService) {
         this.extensionHolder = extensionHolder;
-        this.issuanceService = issuanceService;
+        this.credentialsService = credentialsService;
     }
 
     public void register() {
@@ -38,7 +38,7 @@ public class JwtBuildParametersProvider extends AbstractBuildParametersProvider 
                 jetbrains.buildServer.serverSide.parameters.BuildParametersProvider.class,
                 this.getClass().getName(),
                 this);
-        LOG.info("JWT plugin: JwtBuildParametersProvider registered");
+        LOG.info("JWT plugin: BuildCredentialsParametersProvider registered");
     }
 
     @NotNull
@@ -47,7 +47,7 @@ public class JwtBuildParametersProvider extends AbstractBuildParametersProvider 
         if (!emulationMode) {
             return Map.of();
         }
-        final var names = issuanceService.variableNamesFor(build);
+        final var names = credentialsService.parameterNamesFor(build);
         if (names.isEmpty()) {
             return Map.of();
         }
@@ -61,6 +61,6 @@ public class JwtBuildParametersProvider extends AbstractBuildParametersProvider 
     @NotNull
     @Override
     public Collection<String> getParametersAvailableOnAgent(@NotNull final SBuild build) {
-        return new java.util.ArrayList<>(issuanceService.variableNamesFor(build));
+        return new java.util.ArrayList<>(credentialsService.parameterNamesFor(build));
     }
 }

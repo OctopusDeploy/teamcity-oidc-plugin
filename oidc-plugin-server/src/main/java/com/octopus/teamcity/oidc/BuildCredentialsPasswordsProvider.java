@@ -11,22 +11,21 @@ import java.util.Collection;
 import java.util.stream.Collectors;
 
 /**
- * Tells TeamCity that the configured token variable(s) must be masked. TC's
- * {@code PasswordsBuildStartContextProcessor} runs before our {@link JwtBuildStartContext},
- * so we cannot rely on the token parameters already being present at this point —
- * we ask {@link JwtIssuanceService} to issue (and cache) the JWTs here, and
- * {@link JwtBuildStartContext} then binds the same cached values as shared parameters.
+ * Tells TeamCity which of the build's credentials must be masked. TC's
+ * {@code PasswordsBuildStartContextProcessor} runs before {@link BuildCredentialsStartContext},
+ * so the credentials are issued (and cached) here, and {@link BuildCredentialsStartContext} then
+ * binds the same cached values as shared parameters.
  */
-public class JwtPasswordsProvider implements PasswordsProvider {
+public class BuildCredentialsPasswordsProvider implements PasswordsProvider {
 
     private final ExtensionHolder extensionHolder;
-    private final JwtIssuanceService issuanceService;
+    private final BuildCredentialsService credentialsService;
 
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
-    public JwtPasswordsProvider(@NotNull final ExtensionHolder extensionHolder,
-                                @NotNull final JwtIssuanceService issuanceService) {
+    public BuildCredentialsPasswordsProvider(@NotNull final ExtensionHolder extensionHolder,
+                                             @NotNull final BuildCredentialsService credentialsService) {
         this.extensionHolder = extensionHolder;
-        this.issuanceService = issuanceService;
+        this.credentialsService = credentialsService;
     }
 
     public void register() {
@@ -36,8 +35,9 @@ public class JwtPasswordsProvider implements PasswordsProvider {
     @NotNull
     @Override
     public Collection<Parameter> getPasswordParameters(@NotNull final SBuild build) {
-        return issuanceService
-                .tokensFor(build)
+        return credentialsService
+                .credentialsFor(build)
+                .secrets()
                 .entrySet().stream()
                 .<Parameter>map(e -> new SimpleParameter(e.getKey(), e.getValue()))
                 .collect(Collectors.toList());

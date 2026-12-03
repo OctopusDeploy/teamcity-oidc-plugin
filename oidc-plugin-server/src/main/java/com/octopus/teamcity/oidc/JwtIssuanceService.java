@@ -2,38 +2,32 @@ package com.octopus.teamcity.oidc;
 
 import com.nimbusds.jose.JOSEException;
 import jetbrains.buildServer.serverSide.SBuild;
+import jetbrains.buildServer.serverSide.SProject;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
+
 /**
- * Issues one JWT per build feature, keyed by each feature's effective variable name, cached per build.
- *
- * <p>We have a separate service, as the {@code PasswordsBuildStartContextProcessor}
- * runs before our {@link JwtBuildStartContext} does, and queries every {@code PasswordsProvider}
- * (including {@link JwtPasswordsProvider}) to assemble the agent's masking set. By having both
- * the password provider and the build-start-context processor route through this service, the
- * same JWT value lands in both the masking set and the {@code jwt.token} shared parameter —
- * regardless of which extension runs first.
+ * Issues one JWT per OIDC Identity Token build feature on a build, keyed by each feature's
+ * effective variable name. {@link BuildCredentialsService} caches the result per build.
  */
-public class JwtIssuanceService {
+public class JwtIssuanceService implements BuildCredentialsHandler {
     private static final Logger LOG = Logger.getLogger(JwtIssuanceService.class.getName());
 
     private final OidcIssuerUrlProvider issuerUrlProvider;
     private final JwtMinter minter;
     private final OidcSettingsManager oidcSettingsManager;
     private final OidcConnectionsManager connectionsManager;
-
-    private final ConcurrentHashMap<Long, Map<String, String>> tokensByBuildId = new ConcurrentHashMap<>();
 
     public JwtIssuanceService(@NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                               @NotNull final JwtMinter minter,
@@ -45,39 +39,28 @@ public class JwtIssuanceService {
         this.connectionsManager = connectionsManager;
     }
 
-    /**
-     * The JWTs for this build, keyed by the build variable each is emitted into — one per OIDC
-     * build feature. Issued once then cached; empty when there is no feature or the issuer URL
-     * is not HTTPS. Throws (failing the build) if signing fails or a referenced connection is
-     * missing.
-     */
-    public @NotNull Map<String, String> tokensFor(@NotNull final SBuild build) {
+    @Override
+    public @NotNull String featureType() {
+        return JwtBuildFeature.FEATURE_TYPE;
+    }
+
+    @Override
+    public @NotNull Set<String> parameterNames(@NotNull final Map<String, String> featureParameters,
+                                               @Nullable final SProject project) {
+        return Set.of(TokenVariableNameResolver.resolve(featureParameters, connectionsManager, project));
+    }
+
+    @Override
+    public @NotNull BuildCredentials issue(@NotNull final SBuild build) {
         if (build.getBuildFeaturesOfType(JwtBuildFeature.FEATURE_TYPE).isEmpty()) {
-            return Map.of();
+            return BuildCredentials.none();
         }
         final var issuerUrl = issuerUrlProvider.getIssuerUrl();
         if (!OidcUrlUtils.isHttpsUrl(issuerUrl)) {
             LOG.warning("JWT plugin: skipping JWT — issuer URL is not HTTPS: " + sanitize(issuerUrl));
-            return Map.of();
+            return BuildCredentials.none();
         }
-        return tokensByBuildId.computeIfAbsent(build.getBuildId(), id -> issueTokens(build, issuerUrl));
-    }
-
-    /**
-     * The variable names all of the build's features emit, without issuing tokens or checking
-     * HTTPS — used to advertise parameter availability (emulation mode, agent-available list).
-     */
-    public @NotNull Set<String> variableNamesFor(@NotNull final SBuild build) {
-        final var project = build.getBuildType() == null ? null : build.getBuildType().getProject();
-        final var names = new LinkedHashSet<String>();
-        for (final var descriptor : build.getBuildFeaturesOfType(JwtBuildFeature.FEATURE_TYPE)) {
-            names.add(TokenVariableNameResolver.resolve(descriptor.getParameters(), connectionsManager, project));
-        }
-        return names;
-    }
-
-    public void evict(final long buildId) {
-        tokensByBuildId.remove(buildId);
+        return new BuildCredentials(issueTokens(build, issuerUrl), Map.of());
     }
 
     private Map<String, String> issueTokens(final SBuild build, final String issuerUrl) {
@@ -91,10 +74,9 @@ public class JwtIssuanceService {
                     : connectionsManager.resolve(build.getBuildType().getProject(), connectionId);
             final var variableName = TokenVariableNameResolver.resolve(params, connection);
             if (result.containsKey(variableName)) {
-                LOG.warning("JWT plugin: duplicate token variable name '" + sanitize(variableName)
-                        + "' across OIDC build features for build " + build.getBuildId()
-                        + "; keeping the first and skipping the duplicate.");
-                continue;
+                throw new IllegalStateException("JWT plugin: two OIDC Identity Token build features emit the "
+                        + "variable '" + sanitize(variableName) + "'. Edit the build features so each emits a "
+                        + "different variable name.");
             }
             if (!connectionId.isBlank() && connection.isEmpty()) {
                 throw new RuntimeException("JWT plugin: OIDC Identity Token connection '"
@@ -159,9 +141,5 @@ public class JwtIssuanceService {
             LOG.log(Level.SEVERE, "JWT plugin: JOSEException while signing JWT for build " + build.getBuildId(), e);
             throw new RuntimeException("JWT plugin: failed to sign token — check the TeamCity server log for details");
         }
-    }
-
-    private static String sanitize(final String s) {
-        return s == null ? "" : s.replaceAll("[\\r\\n\\t]", "_");
     }
 }
