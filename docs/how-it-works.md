@@ -127,7 +127,26 @@ sequenceDiagram
 
 > **Permissions:** The test endpoint requires `CHANGE_SERVER_SETTINGS` globally, plus `EDIT_PROJECT` for the specific project. On multi-node HA deployments, sticky sessions must be configured at the load balancer — the session holding the JWT is node-local.
 
-> **Private addresses:** The exchange step refuses a service URL whose host resolves to any of these ranges: private (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), loopback, link-local, carrier-grade NAT (100.64.0.0/10), 0.0.0.0/8, IPv6 unique-local (fc00::/7) and site-local, IPv4-compatible and NAT64 (64:ff9b::/96) addresses, multicast, reserved (240.0.0.0/4), and Azure's WireServer (168.63.129.16). An IPv4-mapped IPv6 address is checked as its IPv4 address. Test Connection resolves the host again when it sends the request. Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns off the address-range check; the URL must still parse and its host must still resolve. Use it only for local testing.
+> **Private addresses:** The exchange step refuses a service URL whose host resolves to any address in the ranges below. The service URL is set by project admins, including through versioned settings. Without the check, a project admin could make the TeamCity server send requests to its own network.
+>
+> | Range | What it is | Why it is refused |
+> |---|---|---|
+> | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | Private networks (RFC 1918) | Internal networks behind the TeamCity server. |
+> | `100.64.0.0/10` | Carrier-grade NAT shared address space (RFC 6598) | Used for internal networks, such as Tailscale and some Kubernetes pod ranges, and by Alibaba Cloud's metadata service (`100.100.100.200`). Java does not treat it as private. |
+> | `127.0.0.0/8` | IPv4 loopback | The TeamCity server itself. |
+> | `0.0.0.0/8` | "This network", including the unspecified address `0.0.0.0` | Many operating systems connect `0.0.0.0` to the local host. |
+> | `169.254.0.0/16` | IPv4 link-local | Contains the cloud instance metadata endpoint `169.254.169.254` (AWS, Azure, GCP), which serves instance credentials. |
+> | `168.63.129.16` | Azure WireServer | An Azure platform endpoint reachable only from inside Azure. It is not a private address. |
+> | `224.0.0.0/4` | IPv4 multicast | A group address, not a single server. An exchange has no valid use for it. |
+> | `240.0.0.0/4` | Reserved, including the broadcast address `255.255.255.255` | Not routable on the internet. |
+> | `::/96` | IPv4-compatible IPv6 (deprecated), including `::` and the IPv6 loopback `::1` | Can carry a private IPv4 address in IPv6 form, such as `::127.0.0.1`. |
+> | `64:ff9b::/96` | NAT64 well-known prefix | A NAT64 gateway forwards it to the embedded IPv4 address, which can be private. For example, `64:ff9b::a00:1` reaches `10.0.0.1`. |
+> | `fc00::/7` | IPv6 unique local | The IPv6 equivalent of the RFC 1918 private networks. Contains the AWS IPv6 metadata endpoint `fd00:ec2::254`. |
+> | `fe80::/10` | IPv6 link-local | Reachable only on the server's local network segment. |
+> | `fec0::/10` | IPv6 site-local (deprecated) | The former IPv6 private range. Some networks still use it internally. |
+> | `ff00::/8` | IPv6 multicast | A group address, not a single server. |
+>
+> An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is checked as its IPv4 address. Test Connection resolves the host again when it sends the request. Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns off the address-range check; the URL must still parse and its host must still resolve. Use it only for local testing.
 
 ## Tokens for other plugins
 
