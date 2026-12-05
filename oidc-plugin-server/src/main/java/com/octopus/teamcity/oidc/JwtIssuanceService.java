@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -120,18 +119,9 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
                              final IssuanceSettings settings,
                              final String issuerUrl,
                              final Optional<OidcConnection> connection) {
-        final var branchName = ClaimsResolver.resolveBranchName(build);
-        final var triggerType = ClaimsResolver.resolveTriggerType(build.getTriggeredBy());
-        final var subject = SubjectComposer.compose(settings.subjectDimensions(), connection.map(OidcConnection::identity),
-                build.getProjectId(), build.getBuildTypeId(), branchName, triggerType);
-
-        final var context = new JwtContext(subject, build.getBuildId() + "-" + UUID.randomUUID(),
-                build.getProjectExternalId(), build.getProjectId(),
-                new JwtContext.BuildTypeIds(build.getBuildTypeExternalId(), build.getBuildTypeId()),
-                triggerType, branchName);
-
         try {
-            final var signedJWT = minter.mint(settings, issuerUrl, context, Instant.now());
+            final var signedJWT = minter.mintForBuild(build, settings, issuerUrl,
+                    connection.map(OidcConnection::identity), Instant.now());
             LOG.info("JWT plugin: JWT issued successfully for build " + build.getBuildId()
                     + " (iss=" + sanitize(issuerUrl) + ", aud=" + sanitize(settings.audience())
                     + ", alg=" + sanitize(settings.signingAlgorithm())

@@ -127,7 +127,35 @@ sequenceDiagram
 
 > **Permissions:** The test endpoint requires `CHANGE_SERVER_SETTINGS` globally, plus `EDIT_PROJECT` for the specific project. On multi-node HA deployments, sticky sessions must be configured at the load balancer — the session holding the JWT is node-local.
 
-> **Private addresses:** The exchange step refuses a service URL whose host resolves to a loopback, site-local, link-local or wildcard address. The check is best-effort: it does not cover every private range, and the host is resolved again when the request is sent. Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns the check off everywhere the plugin makes it; use it only for local testing.
+> **Private addresses:** The exchange step refuses a service URL whose host resolves to any address in the ranges below. The service URL is set by project admins, including through versioned settings. Without the check, a project admin could make the TeamCity server send requests to its own network.
+>
+> | Range | What it is | Why it is refused |
+> |---|---|---|
+> | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | Private networks (RFC 1918) | Internal networks behind the TeamCity server. |
+> | `100.64.0.0/10` | Carrier-grade NAT shared address space (RFC 6598) | Used for internal networks, such as Tailscale and some Kubernetes pod ranges, and by Alibaba Cloud's metadata service (`100.100.100.200`). Java does not treat it as private. |
+> | `127.0.0.0/8` | IPv4 loopback | The TeamCity server itself. |
+> | `0.0.0.0/8` | "This network", including the unspecified address `0.0.0.0` | Many operating systems connect `0.0.0.0` to the local host. |
+> | `169.254.0.0/16` | IPv4 link-local | Contains the cloud instance metadata endpoint `169.254.169.254` (AWS, Azure, GCP), which serves instance credentials. |
+> | `168.63.129.16` | Azure WireServer | An Azure platform endpoint reachable only from inside Azure. It is not a private address. |
+> | `192.0.0.0/24` | IETF protocol assignments (RFC 6890) | Infrastructure addresses, such as DS-Lite (`192.0.0.0/29`) and NAT64 discovery (`192.0.0.170`, `192.0.0.171`). No public service uses them. |
+> | `198.18.0.0/15` | Network benchmarking (RFC 2544) | Reserved for lab testing. Some networks use it internally. |
+> | `224.0.0.0/4` | IPv4 multicast | A group address, not a single server. An exchange has no valid use for it. |
+> | `240.0.0.0/4` | Reserved, including the broadcast address `255.255.255.255` | Not routable on the internet. |
+> | `::/96` | IPv4-compatible IPv6 (deprecated), including `::` and the IPv6 loopback `::1` | Can carry a private IPv4 address in IPv6 form, such as `::127.0.0.1`. |
+> | `64:ff9b::/96` | NAT64 well-known prefix | A NAT64 gateway forwards it to the embedded IPv4 address, which can be private. For example, `64:ff9b::a00:1` reaches `10.0.0.1`. |
+> | `64:ff9b:1::/48` | NAT64 local-use prefix (RFC 8215) | Same as the well-known prefix: a NAT64 gateway forwards it to the embedded IPv4 address, which can be private. |
+> | `2002::/16` | 6to4 (deprecated, RFC 7526) | A 6to4 relay forwards traffic to the IPv4 address embedded in the address, which can be private. The whole range is refused; few public services use it. |
+> | `2001::/32` | Teredo | Embeds the IPv4 addresses of a Teredo server and client, which can be private. The whole range is refused; few public services use it. |
+> | `fc00::/7` | IPv6 unique local | The IPv6 equivalent of the RFC 1918 private networks. Contains the AWS IPv6 metadata endpoint `fd00:ec2::254`. |
+> | `fe80::/10` | IPv6 link-local | Reachable only on the server's local network segment. |
+> | `fec0::/10` | IPv6 site-local (deprecated) | The former IPv6 private range. Some networks still use it internally. |
+> | `ff00::/8` | IPv6 multicast | A group address, not a single server. |
+>
+> An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is checked as its IPv4 address.
+>
+> Test Connection checks the service URL's host once, before it sends any request. The discovery and exchange requests then look the host up again. A DNS record that changes between those lookups can send the requests to an address the check did not see. Test Connection limits that exposure in three ways: it requires `CHANGE_SERVER_SETTINGS`, it sends the exchange only to the service URL's host, and it never follows redirects.
+>
+> Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns off the address-range check; the URL must still parse and its host must still resolve. Use it only for local testing.
 
 ## Tokens for other plugins
 

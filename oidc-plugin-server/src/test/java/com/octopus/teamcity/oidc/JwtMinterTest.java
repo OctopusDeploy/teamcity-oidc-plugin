@@ -1,7 +1,11 @@
 package com.octopus.teamcity.oidc;
 
 import com.nimbusds.jose.JWSAlgorithm;
+import jetbrains.buildServer.serverSide.Branch;
+import jetbrains.buildServer.serverSide.SBuild;
 import jetbrains.buildServer.serverSide.ServerPaths;
+import jetbrains.buildServer.serverSide.TriggeredBy;
+import jetbrains.buildServer.users.SUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,9 +18,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -88,5 +94,33 @@ class JwtMinterTest {
         final var jwt = minter.mint(es256, ISSUER, context(BUILD, ""), ISSUED_AT);
 
         assertThat(jwt.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
+    }
+
+    @Test
+    void mintForBuildCarriesTheBuildsClaimsAndTheConnectionSubject() throws Exception {
+        final var build = mock(SBuild.class);
+        final var branch = mock(Branch.class);
+        final var triggeredBy = mock(TriggeredBy.class);
+        when(build.getBuildId()).thenReturn(42L);
+        when(build.getProjectId()).thenReturn("project3");
+        when(build.getProjectExternalId()).thenReturn("MyProject");
+        when(build.getBuildTypeId()).thenReturn("bt7");
+        when(build.getBuildTypeExternalId()).thenReturn("MyBuild");
+        when(build.getBranch()).thenReturn(branch);
+        when(branch.isDefaultBranch()).thenReturn(false);
+        when(branch.getName()).thenReturn("refs/heads/main");
+        when(build.getTriggeredBy()).thenReturn(triggeredBy);
+        when(triggeredBy.getUser()).thenReturn(mock(SUser.class));
+        final var settings = new IssuanceSettings("packages.octopushq.com", 10, "RS256", Set.of("connection"));
+
+        final var claims = minter.mintForBuild(build, settings, ISSUER,
+                Optional.of(new ConnectionIdentity("PROJECT_EXT_9", "project1")), ISSUED_AT).getJWTClaimsSet();
+
+        assertThat(claims.getSubject())
+                .startsWith("connection_project:project1:connection:PROJECT_EXT_9:project:project3:build_type:bt7");
+        assertThat(claims.getJWTID()).startsWith("42-");
+        assertThat(claims.getStringClaim("project_external_id")).isEqualTo("MyProject");
+        assertThat(claims.getStringClaim("build_type_external_id")).isEqualTo("MyBuild");
+        assertThat(claims.getStringClaim("trigger_type")).isEqualTo("user");
     }
 }
