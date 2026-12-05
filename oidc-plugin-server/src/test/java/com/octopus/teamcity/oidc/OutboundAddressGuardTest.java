@@ -116,13 +116,16 @@ class OutboundAddressGuardTest {
     @ParameterizedTest
     @ValueSource(strings = {"fd00::1", "fc00::1", "100.64.0.1", "100.127.255.254", "0.1.2.3", "::127.0.0.1",
             "64:ff9b::808:808", "255.255.255.255", "224.0.0.1", "ff02::1", "168.63.129.16",
-            "127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "fe80::1", "::1", "0.0.0.0"})
+            "127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "fe80::1", "::1", "0.0.0.0",
+            "192.0.0.170", "192.0.0.255", "198.18.0.1", "198.19.255.254", "64:ff9b:1::a00:1",
+            "2002:a00:1::1", "2002:808:808::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2"})
     void refusesDeniedAddresses(final String address) {
         assertRefused(resolvingTo(address), DisallowedAddressException.Reason.PRIVATE_ADDRESS, "artifactory.test");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"20.53.126.234", "8.8.8.8", "100.128.0.1", "2001:4860:4860::8888"})
+    @ValueSource(strings = {"20.53.126.234", "8.8.8.8", "100.128.0.1", "2001:4860:4860::8888",
+            "192.0.1.1", "198.17.255.254", "198.20.0.1", "2001:1::1", "2003::1"})
     void allowsPublicAddresses(final String address) {
         assertThatCode(() -> resolvingTo(address).requirePublicAddress(URL)).doesNotThrowAnyException();
     }
