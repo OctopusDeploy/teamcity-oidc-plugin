@@ -131,9 +131,9 @@ class OutboundAddressGuardTest {
     }
 
     @Test
-    void resolvePublicAddressReturnsTheCheckedAddress() throws Exception {
-        assertThat(resolvingTo("20.53.126.234").resolvePublicAddress(URL))
-                .isEqualTo(InetAddress.getByName("20.53.126.234"));
+    void resolvePublicAddressesReturnsEveryCheckedAddress() throws Exception {
+        assertThat(resolvingTo("20.53.126.234", "2001:4860:4860::8888").resolvePublicAddresses("artifactory.test"))
+                .containsExactly(InetAddress.getByName("20.53.126.234"), InetAddress.getByName("2001:4860:4860::8888"));
     }
 
     @Test
@@ -143,7 +143,7 @@ class OutboundAddressGuardTest {
             resolutions.incrementAndGet();
             return new InetAddress[]{InetAddress.getByName("20.53.126.234")};
         });
-        guard.resolvePublicAddress(URL);
+        guard.resolvePublicAddresses("artifactory.test");
         assertThat(resolutions).hasValue(1);
     }
 
@@ -153,10 +153,10 @@ class OutboundAddressGuardTest {
     }
 
     @Test
-    void overrideReturnsAnAddressWithoutChecking() throws Exception {
+    void overrideReturnsTheAddressesWithoutChecking() throws Exception {
         System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
-        assertThat(resolvingTo("10.0.0.1").resolvePublicAddress(URL))
-                .isEqualTo(InetAddress.getByName("10.0.0.1"));
+        assertThat(resolvingTo("10.0.0.1").resolvePublicAddresses("artifactory.test"))
+                .containsExactly(InetAddress.getByName("10.0.0.1"));
     }
 
     private static OutboundAddressGuard resolvingToMapped(final int a, final int b, final int c, final int d) {
