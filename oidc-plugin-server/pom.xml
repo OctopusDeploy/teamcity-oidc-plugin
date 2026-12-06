@@ -46,6 +46,14 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- Shipped in TeamCity's WEB-INF/lib; declared so it does not hang on a transitive path. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents</groupId>
+            <artifactId>httpclient</artifactId>
+            <version>4.5.14</version>
+            <scope>provided</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

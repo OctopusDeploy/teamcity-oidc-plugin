@@ -14,8 +14,9 @@ import java.util.List;
  * cloud-platform addresses, and to IPv6 ranges that carry an IPv4 address (NAT64, 6to4, Teredo).
  * See {@link #DENIED}. A URL entered in TeamCity cannot make the server call its own network.
  *
- * <p>{@link #resolvePublicAddress} returns the address it checked. A caller that connects to that
- * address is not exposed to a DNS change between the check and the connection.
+ * <p>{@link #resolvePublicAddresses} returns the addresses it checked. A client that connects only
+ * to those addresses, such as {@link GuardedHttpsClient}, is not exposed to a DNS change between
+ * the check and the connection.
  */
 public class OutboundAddressGuard {
 
@@ -115,15 +116,6 @@ public class OutboundAddressGuard {
     }
 
     public void requirePublicAddress(@NotNull final String url) throws DisallowedAddressException {
-        resolvePublicAddress(url);
-    }
-
-    /**
-     * Resolves the host of {@code url} once, refuses it if any resolved address is denied, and
-     * returns the first address. With {@link #ALLOW_PRIVATE_ADDRESSES_PROPERTY} set, the first
-     * address is returned without checking.
-     */
-    public @NotNull InetAddress resolvePublicAddress(@NotNull final String url) throws DisallowedAddressException {
         final String host;
         try {
             host = URI.create(url).getHost();
@@ -133,6 +125,15 @@ public class OutboundAddressGuard {
         if (host == null) {
             throw new DisallowedAddressException(DisallowedAddressException.Reason.UNPARSEABLE_URL, url);
         }
+        resolvePublicAddresses(host);
+    }
+
+    /**
+     * Resolves {@code host} once and returns every address, refusing the host if any of them is
+     * denied. With {@link #ALLOW_PRIVATE_ADDRESSES_PROPERTY} set, the addresses are returned
+     * without checking.
+     */
+    public @NotNull InetAddress[] resolvePublicAddresses(@NotNull final String host) throws DisallowedAddressException {
         final InetAddress[] addresses;
         try {
             addresses = SecondaryNodeSecurityManager.runSafeNetworkOperation(() -> addressResolver.resolve(host));
@@ -150,6 +151,6 @@ public class OutboundAddressGuard {
                 }
             }
         }
-        return addresses[0];
+        return addresses;
     }
 }
