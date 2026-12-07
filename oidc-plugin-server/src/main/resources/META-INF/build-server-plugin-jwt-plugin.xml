@@ -24,9 +24,16 @@
         <constructor-arg>
             <list>
                 <ref bean="jwtIssuanceService"/>
+                <ref bean="artifactoryTokenIssuer"/>
             </list>
         </constructor-arg>
     </bean>
+    <bean id="guardedHttpsClient" class="com.octopus.teamcity.oidc.GuardedHttpsClient">
+        <constructor-arg ref="outboundAddressGuard"/>
+    </bean>
+    <bean id="artifactoryConnectionsManager" class="com.octopus.teamcity.oidc.ArtifactoryConnectionsManager"/>
+    <bean id="artifactoryTokenExchange" class="com.octopus.teamcity.oidc.ArtifactoryTokenExchange"/>
+    <bean id="artifactoryTokenIssuer" class="com.octopus.teamcity.oidc.ArtifactoryTokenIssuer"/>
     <bean id="buildCredentialsCacheLifecycle" class="com.octopus.teamcity.oidc.BuildCredentialsCacheLifecycle" />
     <bean id="buildCredentialsStartContext" class="com.octopus.teamcity.oidc.BuildCredentialsStartContext" init-method="register" />
     <bean id="buildCredentialsPasswordsProvider" class="com.octopus.teamcity.oidc.BuildCredentialsPasswordsProvider" init-method="register" />
