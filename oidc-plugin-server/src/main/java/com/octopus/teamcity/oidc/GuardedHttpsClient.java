@@ -1,15 +1,19 @@
 package com.octopus.teamcity.oidc;
 
 import jetbrains.buildServer.serverSide.impl.SecondaryNodeSecurityManager;
-import org.apache.http.client.config.RequestConfig;
-import org.apache.http.client.methods.HttpUriRequest;
-import org.apache.http.config.RegistryBuilder;
-import org.apache.http.conn.DnsResolver;
-import org.apache.http.conn.socket.ConnectionSocketFactory;
-import org.apache.http.conn.ssl.SSLConnectionSocketFactory;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClients;
-import org.apache.http.impl.conn.BasicHttpClientConnectionManager;
+import org.apache.hc.client5.http.DnsResolver;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.config.TlsConfig;
+import org.apache.hc.client5.http.impl.DefaultSchemePortResolver;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.BasicHttpClientConnectionManager;
+import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
+import org.apache.hc.core5.http.config.RegistryBuilder;
+import org.apache.hc.core5.util.Timeout;
 import org.jetbrains.annotations.NotNull;
 
 import javax.net.ssl.SSLContext;
@@ -41,6 +45,12 @@ public class GuardedHttpsClient {
     public record Response(int status, @NotNull String body) {
     }
 
+    /** Resolves a host name to the addresses the client may connect to. */
+    @FunctionalInterface
+    interface HostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
+    }
+
     /** Carries a guard refusal through {@link DnsResolver}, which may only throw {@link UnknownHostException}. */
     private static final class RefusedHostException extends UnknownHostException {
         RefusedHostException(final DisallowedAddressException cause) {
@@ -56,12 +66,22 @@ public class GuardedHttpsClient {
         this(guarded(guard), SSLContext.getDefault());
     }
 
-    GuardedHttpsClient(@NotNull final DnsResolver dnsResolver, @NotNull final SSLContext sslContext) {
-        this.dnsResolver = dnsResolver;
+    GuardedHttpsClient(@NotNull final HostResolver hostResolver, @NotNull final SSLContext sslContext) {
+        this.dnsResolver = new DnsResolver() {
+            @Override
+            public InetAddress[] resolve(final String host) throws UnknownHostException {
+                return hostResolver.resolve(host);
+            }
+
+            @Override
+            public String resolveCanonicalHostname(final String host) {
+                return host;
+            }
+        };
         this.sslContext = sslContext;
     }
 
-    static DnsResolver guarded(final OutboundAddressGuard guard) {
+    static HostResolver guarded(final OutboundAddressGuard guard) {
         return host -> {
             try {
                 return guard.resolvePublicAddresses(host);
@@ -84,13 +104,16 @@ public class GuardedHttpsClient {
      *
      * @throws DisallowedAddressException if the guard refuses the host; no connection is made
      */
-    public @NotNull Response send(@NotNull final HttpUriRequest request, @NotNull final Duration timeout)
+    public @NotNull Response send(@NotNull final HttpUriRequestBase request, @NotNull final Duration timeout)
             throws IOException, DisallowedAddressException {
+        if (!"https".equalsIgnoreCase(request.getScheme())) {
+            throw new IOException("Only https URLs are allowed, not " + request.getScheme());
+        }
         // Socket timeouts bound each read, not the exchange; this bounds a server that drips bytes.
         final var timedOut = new AtomicBoolean();
         final var deadline = CompletableFuture.runAsync(() -> {
             timedOut.set(true);
-            request.abort();
+            request.cancel();
         }, CompletableFuture.delayedExecutor(timeout.toMillis(), TimeUnit.MILLISECONDS));
 
         try {
@@ -107,11 +130,11 @@ public class GuardedHttpsClient {
         }
     }
 
-    private Response exchange(final HttpUriRequest request, final Duration timeout) throws IOException {
+    private Response exchange(final HttpUriRequestBase request, final Duration timeout) throws IOException {
         // One connection per call: nothing pooled outlives the request.
         try (var client = newClient(timeout);
-             var response = client.execute(request)) {
-            final var status = response.getStatusLine().getStatusCode();
+             var response = client.executeOpen(null, request, null)) {
+            final var status = response.getCode();
             final var entity = response.getEntity();
             if (entity == null) {
                 return new Response(status, "");
@@ -119,6 +142,8 @@ public class GuardedHttpsClient {
             try (var in = entity.getContent()) {
                 final var body = in.readNBytes(MAX_BODY_BYTES + 1);
                 if (body.length > MAX_BODY_BYTES) {
+                    // Closing the stream would otherwise read the rest of the body to reuse the connection.
+                    request.cancel();
                     throw new IOException("Response body is larger than " + MAX_BODY_BYTES + " bytes");
                 }
                 return new Response(status, new String(body, StandardCharsets.UTF_8));
@@ -127,17 +152,24 @@ public class GuardedHttpsClient {
     }
 
     private CloseableHttpClient newClient(final Duration timeout) {
-        final var timeoutMillis = (int) Math.min(timeout.toMillis(), Integer.MAX_VALUE);
-        final var registry = RegistryBuilder.<ConnectionSocketFactory>create()
-                .register("https", new SSLConnectionSocketFactory(sslContext,
-                        SSLConnectionSocketFactory.getDefaultHostnameVerifier()))
-                .build();
+        final var limit = Timeout.ofMilliseconds(timeout.toMillis());
+        final var connectionManager = BasicHttpClientConnectionManager.create(
+                DefaultSchemePortResolver.INSTANCE,
+                dnsResolver,
+                RegistryBuilder.<TlsSocketStrategy>create()
+                        .register("https", new DefaultClientTlsStrategy(sslContext))
+                        .build(),
+                null);
+        connectionManager.setConnectionConfig(ConnectionConfig.custom()
+                .setConnectTimeout(limit)
+                .setSocketTimeout(limit)
+                .build());
+        connectionManager.setTlsConfig(TlsConfig.custom().setHandshakeTimeout(limit).build());
         return HttpClients.custom()
-                .setConnectionManager(new BasicHttpClientConnectionManager(registry, null, null, dnsResolver))
+                .setConnectionManager(connectionManager)
                 .setDefaultRequestConfig(RequestConfig.custom()
-                        .setConnectTimeout(timeoutMillis)
-                        .setSocketTimeout(timeoutMillis)
-                        .setConnectionRequestTimeout(timeoutMillis)
+                        .setConnectionRequestTimeout(limit)
+                        .setResponseTimeout(limit)
                         .build())
                 .disableRedirectHandling()
                 .disableAutomaticRetries()

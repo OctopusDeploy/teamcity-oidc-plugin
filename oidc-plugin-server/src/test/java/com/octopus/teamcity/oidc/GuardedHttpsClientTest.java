@@ -2,15 +2,15 @@ package com.octopus.teamcity.oidc;
 
 import jetbrains.buildServer.serverSide.impl.SecondaryNodeSecurityManager;
 import jetbrains.buildServer.util.FuncThrow;
-import org.apache.http.NameValuePair;
-import org.apache.http.client.config.RequestConfig;
-import org.apache.http.client.entity.UrlEncodedFormEntity;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.methods.HttpPost;
-import org.apache.http.conn.DnsResolver;
-import org.apache.http.entity.ContentType;
-import org.apache.http.entity.StringEntity;
-import org.apache.http.message.BasicNameValuePair;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.NameValuePair;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -71,13 +71,14 @@ class GuardedHttpsClientTest {
     static Path keystores;
     private static SSLContext hostServerContext;
     private static SSLContext otherHostServerContext;
+    private static SSLContext loopbackIpServerContext;
     private static SSLContext clientContext;
 
     private final List<Server> servers = new ArrayList<>();
     private final CountDownLatch release = new CountDownLatch(1);
     private final List<String> lookups = new CopyOnWriteArrayList<>();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
-    private final DnsResolver loopbackResolver = host -> {
+    private final GuardedHttpsClient.HostResolver loopbackResolver = host -> {
         lookups.add(host);
         return new InetAddress[]{LOOPBACK};
     };
@@ -90,27 +91,30 @@ class GuardedHttpsClientTest {
 
     @BeforeAll
     static void createCertificates() throws Exception {
-        final var hostStore = generateKeyStore(HOST);
-        final var otherHostStore = generateKeyStore(OTHER_HOST);
+        final var hostStore = generateKeyStore(HOST, "dns:" + HOST);
+        final var otherHostStore = generateKeyStore(OTHER_HOST, "dns:" + OTHER_HOST);
+        final var loopbackIpStore = generateKeyStore("loopback", "ip:" + LOOPBACK.getHostAddress());
         hostServerContext = serverContext(hostStore);
         otherHostServerContext = serverContext(otherHostStore);
+        loopbackIpServerContext = serverContext(loopbackIpStore);
 
         final var trusted = KeyStore.getInstance("PKCS12");
         trusted.load(null, null);
         trusted.setCertificateEntry(HOST, hostStore.getCertificate("server"));
         trusted.setCertificateEntry(OTHER_HOST, otherHostStore.getCertificate("server"));
+        trusted.setCertificateEntry("loopback", loopbackIpStore.getCertificate("server"));
         final var trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         trustManagers.init(trusted);
         clientContext = SSLContext.getInstance("TLS");
         clientContext.init(null, trustManagers.getTrustManagers(), null);
     }
 
-    private static KeyStore generateKeyStore(final String host) throws Exception {
-        final var file = keystores.resolve(host + ".p12");
+    private static KeyStore generateKeyStore(final String name, final String subjectAltName) throws Exception {
+        final var file = keystores.resolve(name + ".p12");
         final var keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
         final var process = new ProcessBuilder(keytool, "-genkeypair", "-alias", "server",
-                "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=" + host,
-                "-ext", "SAN=dns:" + host, "-validity", "2", "-storetype", "PKCS12",
+                "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=" + name,
+                "-ext", "SAN=" + subjectAltName, "-validity", "2", "-storetype", "PKCS12",
                 "-keystore", file.toString(), "-storepass", PASSWORD, "-keypass", PASSWORD)
                 .redirectErrorStream(true)
                 .start();
@@ -310,6 +314,18 @@ class GuardedHttpsClientTest {
     }
 
     @Test
+    void sendsNoSniForAnIpAddress() throws Exception {
+        final var server = tlsServer(loopbackIpServerContext, responding(200, "{}"));
+        final var ip = LOOPBACK.getHostAddress();
+
+        assertThat(client().send(new HttpGet(uri(ip, server, "/token")), TIMEOUT).status()).isEqualTo(200);
+
+        final var request = requests.get(0);
+        assertThat(request.serverNames()).isEmpty();
+        assertThat(request.lines()).contains("Host: " + ip + ":" + server.port());
+    }
+
+    @Test
     void sendsAGetWithoutABody() throws Exception {
         final var server = tlsServer(hostServerContext, responding(200, "{\"issuer\":\"i\"}"));
 
@@ -358,7 +374,7 @@ class GuardedHttpsClientTest {
         final var server = tlsServer(hostServerContext, responding(200, "{}"));
         final var inside = new ThreadLocal<Boolean>();
         final var lookupsInside = new CopyOnWriteArrayList<Boolean>();
-        final DnsResolver recordingResolver = host -> {
+        final GuardedHttpsClient.HostResolver recordingResolver = host -> {
             lookupsInside.add(Boolean.TRUE.equals(inside.get()));
             return new InetAddress[]{LOOPBACK};
         };
@@ -534,6 +550,23 @@ class GuardedHttpsClientTest {
     }
 
     @Test
+    void stopsReadingABodyLargerThan64KiB() throws Exception {
+        final var server = tlsServer(hostServerContext, socket -> {
+            recordRequest(socket);
+            final var out = socket.getOutputStream();
+            out.write("HTTP/1.1 200 OK\r\nContent-Length: 10000000\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+            out.write(new byte[GuardedHttpsClient.MAX_BODY_BYTES + 1]);
+            out.flush();
+            awaitRelease();
+        });
+
+        assertCompletesWithin(() -> assertThatThrownBy(() ->
+                postJson(client(), uri(HOST, server, "/token"), "{}", TIMEOUT))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("larger than"));
+    }
+
+    @Test
     void refusesALargeChunkedBody() throws Exception {
         final var server = tlsServer(hostServerContext, socket -> {
             recordRequest(socket);
@@ -549,6 +582,19 @@ class GuardedHttpsClientTest {
 
         assertThatThrownBy(() -> postJson(client(), uri(HOST, server, "/token"), "{}", TIMEOUT))
                 .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void refusesAMalformedStatusLine() throws Exception {
+        final var server = tlsServer(hostServerContext, socket -> {
+            recordRequest(socket);
+            socket.getOutputStream().write("garbage\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+            socket.getOutputStream().flush();
+        });
+
+        assertThatThrownBy(() -> postJson(client(), uri(HOST, server, "/token"), "secret-jwt", TIMEOUT))
+                .isInstanceOf(IOException.class)
+                .hasMessageNotContaining("secret-jwt");
     }
 
     @Test
@@ -631,7 +677,7 @@ class GuardedHttpsClientTest {
             awaitRelease();
         });
         final var get = new HttpGet(uri(HOST, server, "/token"));
-        get.setConfig(RequestConfig.custom().setConnectTimeout(60_000).setSocketTimeout(60_000).build());
+        get.setConfig(RequestConfig.custom().setConnectionRequestTimeout(Timeout.ofMinutes(1)).setResponseTimeout(Timeout.ofMinutes(1)).build());
 
         assertCompletesWithin(() -> assertThatThrownBy(() -> client().send(get, SHORT_TIMEOUT))
                 .isInstanceOf(SocketTimeoutException.class));

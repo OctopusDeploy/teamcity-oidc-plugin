@@ -46,12 +46,10 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- Shipped in TeamCity's WEB-INF/lib; declared so it does not hang on a transitive path. -->
         <dependency>
-            <groupId>org.apache.httpcomponents</groupId>
-            <artifactId>httpclient</artifactId>
-            <version>4.5.14</version>
-            <scope>provided</scope>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+            <version>5.6.5</version>
         </dependency>
 
         <dependency>
