@@ -7,6 +7,7 @@ import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
 import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.MessageConstraintException;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
@@ -566,6 +567,26 @@ class GuardedHttpsClientTest {
                 postJson(client(), uri(HOST, server, "/token"), "{}", TIMEOUT))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("larger than"));
+    }
+
+    @Test
+    void refusesAResponseWithMoreThan100Headers() throws Exception {
+        final var headers = new String[1000];
+        for (var i = 0; i < headers.length; i++) {
+            headers[i] = "X-Filler-" + i + ": x";
+        }
+        final var server = tlsServer(hostServerContext, responding(200, "{}", headers));
+
+        assertThatThrownBy(() -> postJson(client(), uri(HOST, server, "/token"), "{}", TIMEOUT))
+                .isInstanceOf(MessageConstraintException.class);
+    }
+
+    @Test
+    void refusesAHeaderLineLongerThan8KiB() throws Exception {
+        final var server = tlsServer(hostServerContext, responding(200, "{}", "X-Long: " + "x".repeat(16 * 1024)));
+
+        assertThatThrownBy(() -> postJson(client(), uri(HOST, server, "/token"), "{}", TIMEOUT))
+                .isInstanceOf(MessageConstraintException.class);
     }
 
     @Test
