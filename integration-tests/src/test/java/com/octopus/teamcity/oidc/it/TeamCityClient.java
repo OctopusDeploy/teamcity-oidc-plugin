@@ -412,7 +412,7 @@ final class TeamCityClient {
     }
 
     /** Waits for an unauthorized agent to appear and authorizes it. */
-    void authorizeAgent() throws Exception {
+    private void authorizeAgent() throws Exception {
         final var deadline = System.currentTimeMillis() + Duration.ofMinutes(3).toMillis();
         while (System.currentTimeMillis() < deadline) {
             final var body = get("/httpAuth/app/rest/agents?locator=authorized:false");

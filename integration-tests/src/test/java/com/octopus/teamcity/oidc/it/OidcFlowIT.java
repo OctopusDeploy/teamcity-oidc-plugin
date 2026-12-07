@@ -77,7 +77,7 @@ public class OidcFlowIT {
         createTcProjectAndBuildConfig(octopusExternalId);
 
         log("Waiting for TC agent to register...");
-        tc.authorizeAgent();
+        tc.ensureAgentAuthorized();
 
         log("Attaching Octopus OIDC identity...");
         attachOctopusOidcIdentity();
