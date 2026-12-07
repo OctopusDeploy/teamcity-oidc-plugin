@@ -52,6 +52,15 @@
             <version>5.6.5</version>
         </dependency>
 
+        <!-- HttpClient 5 logs through SLF4J. The plugin's classloader loads the bundled slf4j-api
+             first; without a bundled binding it finds TeamCity's and fails with a LinkageError.
+             This binding sends HttpClient's logging to java.util.logging, like the plugin's own. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-jdk14</artifactId>
+            <version>1.7.36</version>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
