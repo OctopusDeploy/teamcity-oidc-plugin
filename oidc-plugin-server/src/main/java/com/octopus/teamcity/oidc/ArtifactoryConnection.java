@@ -1,0 +1,72 @@
+package com.octopus.teamcity.oidc;
+
+import jetbrains.buildServer.serverSide.oauth.OAuthConnectionDescriptor;
+import org.jetbrains.annotations.NotNull;
+
+import java.net.URI;
+import java.util.HashMap;
+
+/**
+ * An Artifactory (OIDC) connection: the settings of the JWT the plugin signs, the Artifactory
+ * instance and OIDC integration it exchanges that JWT with, and the parameters that receive the
+ * access token and username.
+ *
+ * @param artifactoryUrl base URL of the JFrog Platform, without trailing slashes
+ * @param providerName   name of the OIDC integration in Artifactory
+ */
+public record ArtifactoryConnection(@NotNull String id,
+                                    @NotNull String projectId,
+                                    @NotNull String displayName,
+                                    @NotNull IssuanceSettings settings,
+                                    @NotNull String artifactoryUrl,
+                                    @NotNull String providerName,
+                                    @NotNull String tokenVariableName,
+                                    @NotNull String usernameVariableName) implements IssuingConnection {
+
+    public static final String PROVIDER_TYPE = "artifactory-oidc";
+    public static final String DEFAULT_TOKEN_VARIABLE = "artifactory.token";
+    public static final String DEFAULT_USERNAME_VARIABLE = "artifactory.username";
+    static final int DEFAULT_TTL_MINUTES = 5;
+
+    /** Reads a stored connection; a blank audience becomes the Artifactory URL's host. */
+    public static @NotNull ArtifactoryConnection fromDescriptor(@NotNull final OAuthConnectionDescriptor descriptor,
+                                                                @NotNull final String issuerUrl,
+                                                                final int maxTtlMinutes) {
+        final var params = descriptor.getParameters();
+        final var artifactoryUrl = OidcUrlUtils.normalizeRootUrl(params.getOrDefault("artifactory_url", "").trim());
+        final var issuanceParams = new HashMap<>(params);
+        if (params.getOrDefault("audience", "").isBlank()) {
+            issuanceParams.put("audience", hostOf(artifactoryUrl));
+        }
+        if (params.getOrDefault("ttl_minutes", "").isBlank()) {
+            issuanceParams.put("ttl_minutes", String.valueOf(DEFAULT_TTL_MINUTES));
+        }
+        return new ArtifactoryConnection(
+                descriptor.getId(),
+                descriptor.getProjectId(),
+                descriptor.getConnectionDisplayName(),
+                IssuanceSettings.fromBuildFeatureParams(issuanceParams, issuerUrl, maxTtlMinutes),
+                artifactoryUrl,
+                params.getOrDefault("artifactory_provider_name", "").trim(),
+                orDefault(params.get("token_variable_name"), DEFAULT_TOKEN_VARIABLE),
+                orDefault(params.get("username_variable_name"), DEFAULT_USERNAME_VARIABLE));
+    }
+
+    @Override
+    public @NotNull ConnectionIdentity identity() {
+        return new ConnectionIdentity(id, projectId);
+    }
+
+    private static String hostOf(final String url) {
+        try {
+            final var host = new URI(url).getHost();
+            return host == null ? "" : host;
+        } catch (final java.net.URISyntaxException e) {
+            return "";
+        }
+    }
+
+    private static String orDefault(final String value, final String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+}
