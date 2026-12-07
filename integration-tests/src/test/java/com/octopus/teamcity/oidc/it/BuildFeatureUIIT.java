@@ -449,6 +449,37 @@ public class BuildFeatureUIIT {
         });
     }
 
+    @Test
+    void artifactoryFeatureEditorListsArtifactoryConnections() throws Exception {
+        final var buildTypeId = "UITest_Artifactory";
+        tc.createBuildType(buildTypeId, "UI Test Artifactory Build", PROJECT_ID);
+        final var connectionId = tc.createArtifactoryConnection(
+                PROJECT_ID, "UI Test Artifactory", "https://packages.example.com", "teamcityprod");
+        tc.post("/httpAuth/app/rest/buildTypes/" + buildTypeId + "/features", """
+                {"type":"artifactory-access-token","properties":{"property":[
+                    {"name":"connection_id","value":"%s"}
+                ]}}
+                """.formatted(connectionId));
+
+        try (final var context = newLoggedInContext()) {
+            final var page = context.newPage();
+            page.navigate(baseUrl + "/admin/editBuildFeatures.html?id=buildType:" + buildTypeId);
+            page.waitForLoadState();
+            page.locator("text=Artifactory Access Token").first().waitFor();
+            page.locator("td.edit a").first().click();
+            final var connectionSelect = page.locator("#connection_id");
+            connectionSelect.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.ATTACHED));
+
+            PlaywrightAssertions.assertThat(connectionSelect.locator("option[value='" + connectionId + "']"))
+                    .hasText(java.util.regex.Pattern.compile("UI Test Artifactory"));
+            PlaywrightAssertions.assertThat(connectionSelect).hasValue(connectionId);
+            saveBuildFeature(page);
+
+            PlaywrightAssertions.assertThat(page.locator("body"))
+                    .containsText("vars: %artifactory.token%, %artifactory.username%");
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Playwright helpers
     // -------------------------------------------------------------------------

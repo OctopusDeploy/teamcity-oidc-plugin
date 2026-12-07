@@ -1,0 +1,107 @@
+package com.octopus.teamcity.oidc.it;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Artifactory Access Token feature against the fake JFrog token endpoints Caddy serves on
+ * {@code teamcity-tls:9443} (issues a token) and {@code teamcity-tls:9444} (rejects the JWT with
+ * a 403). The TeamCity server performs the exchange at build start; the build sees only the
+ * Artifactory token and username.
+ */
+public class ArtifactoryTokenIT {
+
+    private static final String PROJECT_ID = "ArtifactoryTest";
+    private static final String ISSUED_BUILD_ID = "ArtifactoryTest_Issued";
+    private static final String DENIED_BUILD_ID = "ArtifactoryTest_Denied";
+    private static final String FAKE_TOKEN = "fake-artifactory-token";
+    private static final String STEP_MARKER = "artifactory-step-ran";
+
+    private static TeamCityClient tc;
+
+    @BeforeAll
+    static void setup() throws Exception {
+        SharedStack.ensureStarted();
+        tc = SharedStack.teamCity();
+        // The plugin refuses to sign the exchange JWT for a non-HTTPS issuer.
+        tc.setRootUrl(SharedStack.TC_HTTPS_BASE);
+        tc.createProject(PROJECT_ID, "_Root");
+
+        final var issuing = tc.createArtifactoryConnection(
+                PROJECT_ID, "Fake Artifactory", "https://teamcity-tls:9443", "teamcityprod");
+        final var denying = tc.createArtifactoryConnection(
+                PROJECT_ID, "Fake Artifactory (no mapping)", "https://teamcity-tls:9444", "teamcityprod");
+        createBuildType(ISSUED_BUILD_ID, issuing);
+        createBuildType(DENIED_BUILD_ID, denying);
+
+        tc.ensureAgentAuthorized();
+    }
+
+    private static void createBuildType(final String buildTypeId, final String connectionId) throws Exception {
+        tc.createBuildType(buildTypeId, buildTypeId, PROJECT_ID);
+        tc.post("/httpAuth/app/rest/buildTypes/" + buildTypeId + "/features", """
+                {"type":"artifactory-access-token","properties":{"property":[
+                  {"name":"connection_id","value":"%s"}
+                ]}}
+                """.formatted(connectionId));
+        tc.post("/httpAuth/app/rest/buildTypes/" + buildTypeId + "/steps", """
+                {"type":"simpleRunner","name":"use-artifactory-token","properties":{"property":[
+                  {"name":"script.content","value":"echo %s\\necho user=%%artifactory.username%%\\necho token=%%artifactory.token%%\\ntest -n \\"%%artifactory.token%%\\""},
+                  {"name":"use.custom.script","value":"true"}
+                ]}}
+                """.formatted(STEP_MARKER));
+    }
+
+    @Test
+    void buildReceivesTheTokenAndUsername() throws Exception {
+        final var buildId = runBuild(ISSUED_BUILD_ID);
+        final var build = tc.waitForBuildFinish(buildId);
+        final var log = buildLog(buildId);
+
+        assertThat(build.get("status")).as("build: " + build + "\nlog:\n" + log).isEqualTo("SUCCESS");
+        assertThat(log).contains("user=teamcityprod/teamcity-legacy");
+        assertThat(log).as("the token is masked in the build log").contains("token=*******");
+        assertThat(log).doesNotContain(FAKE_TOKEN);
+    }
+
+    @Test
+    void buildDoesNotReceiveTheJwt() throws Exception {
+        final var buildId = runBuild(ISSUED_BUILD_ID);
+        tc.waitForBuildFinish(buildId);
+        final var properties = tc.authenticatedGet("/app/rest/builds/id:" + buildId + "/resulting-properties").body();
+
+        assertThat(properties).contains("name=\"artifactory.token\"");
+        assertThat(properties).doesNotContain("name=\"jwt.token\"");
+        assertThat(Pattern.compile("value=\"eyJ").matcher(properties).find())
+                .as("no resulting property holds a JWT: " + properties)
+                .isFalse();
+        assertThat(properties).doesNotContain(FAKE_TOKEN);
+    }
+
+    @Test
+    void failedExchangeFailsTheBuildAtStart() throws Exception {
+        final var buildId = runBuild(DENIED_BUILD_ID);
+        final var build = tc.waitForBuildFinish(buildId);
+        final var problems = tc.get("/httpAuth/app/rest/problemOccurrences?locator=build:(id:" + buildId + ")"
+                + "&fields=problemOccurrence(details)");
+        final var log = buildLog(buildId);
+        final var reported = build.get("statusText") + "\n" + problems + "\n" + log;
+
+        assertThat(build.get("status")).as("build: " + build + "\nlog:\n" + log).isEqualTo("FAILURE");
+        assertThat(reported).contains("HTTP 403").contains("no identity mapping found");
+        assertThat(log).as("the build step never runs").doesNotContain(STEP_MARKER);
+    }
+
+    private static String runBuild(final String buildTypeId) throws Exception {
+        tc.waitForAgentIdle();
+        return tc.triggerBuild(buildTypeId);
+    }
+
+    private static String buildLog(final String buildId) throws Exception {
+        return tc.authenticatedGet("/downloadBuildLog.html?buildId=" + buildId).body();
+    }
+}

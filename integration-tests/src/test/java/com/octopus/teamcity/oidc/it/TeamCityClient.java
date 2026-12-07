@@ -282,6 +282,36 @@ final class TeamCityClient {
         return id;
     }
 
+    /**
+     * Creates an Artifactory (OIDC) connection as a projectFeature on the given project, with the
+     * default issuance settings and parameter names.
+     *
+     * @return the generated connection id (PROJECT_EXT_* form) from the TC response
+     */
+    String createArtifactoryConnection(final String projectId, final String displayName,
+                                       final String artifactoryUrl, final String providerName) throws Exception {
+        final var json = """
+                {
+                     "type": "OAuthProvider",
+                     "properties":
+                     {
+                       "property": [
+                         {"name":"providerType","value":"artifactory-oidc"},
+                         {"name":"displayName","value":"%s"},
+                         {"name":"artifactory_url","value":"%s"},
+                         {"name":"artifactory_provider_name","value":"%s"}
+                       ]
+                     }
+                   }
+                """.formatted(displayName, artifactoryUrl, providerName);
+        final var responseBody = post("/httpAuth/app/rest/projects/" + projectId + "/projectFeatures", json);
+        final var id = (String) Json.parse(responseBody).get("id");
+        if (id == null) {
+            throw new IllegalStateException("Could not extract connection id from TC response: " + responseBody);
+        }
+        return id;
+    }
+
     // -------------------------------------------------------------------------
     // Higher-level operations
     // -------------------------------------------------------------------------
@@ -357,6 +387,28 @@ final class TeamCityClient {
             TimeUnit.SECONDS.sleep(5);
         }
         throw new IllegalStateException("Build " + buildId + " did not finish within 3 minutes");
+    }
+
+    /** Polls until the build finishes, whatever its status, and returns the finished build. */
+    JSONObject waitForBuildFinish(final String buildId) throws Exception {
+        final var deadline = System.currentTimeMillis() + Duration.ofMinutes(3).toMillis();
+        while (System.currentTimeMillis() < deadline) {
+            final var build = Json.parse(get("/httpAuth/app/rest/builds/id:" + buildId));
+            if ("finished".equals(String.valueOf(build.get("state")))) {
+                return build;
+            }
+            TimeUnit.SECONDS.sleep(5);
+        }
+        throw new IllegalStateException("Build " + buildId + " did not finish within 3 minutes");
+    }
+
+    /** Authorizes the shared agent unless another test class already has. */
+    void ensureAgentAuthorized() throws Exception {
+        final var body = get("/httpAuth/app/rest/agents?locator=authorized:true");
+        final var agents = (JSONArray) Json.parse(body).get("agent");
+        if (agents == null || agents.isEmpty()) {
+            authorizeAgent();
+        }
     }
 
     /** Waits for an unauthorized agent to appear and authorizes it. */
