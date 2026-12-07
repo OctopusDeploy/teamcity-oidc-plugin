@@ -4,7 +4,6 @@
 <%@ taglib prefix="l" tagdir="/WEB-INF/tags/layout" %>
 <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
 <%@ taglib prefix="fn" uri="http://java.sun.com/jsp/jstl/functions" %>
-<%@ page import="com.octopus.teamcity.oidc.ArtifactoryConnection" %>
 <link rel="stylesheet" href="${pageContext.request.contextPath}/plugins/teamcity-oidc-plugin/jwt-admin.css"/>
 
 <tr>
@@ -47,7 +46,6 @@
         <span class="error" id="error_username_variable_name"></span>
     </td>
 </tr>
-<% pageContext.setAttribute("defaultTokenLifetimeMinutes", ArtifactoryConnection.DEFAULT_TTL_MINUTES); %>
 <c:set var="audienceBlankNote" value="Leave blank to use the Artifactory URL's host."/>
 <%@ include file="issuanceSettingsFields.jspf" %>
 <tr>

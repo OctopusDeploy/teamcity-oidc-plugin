@@ -28,7 +28,6 @@ public record ArtifactoryConnection(@NotNull String id,
     public static final String PROVIDER_TYPE = "artifactory-oidc";
     public static final String DEFAULT_TOKEN_VARIABLE = "artifactory.token";
     public static final String DEFAULT_USERNAME_VARIABLE = "artifactory.username";
-    public static final int DEFAULT_TTL_MINUTES = 5;
 
     /** Reads a stored connection; a blank audience becomes the Artifactory URL's host. */
     public static @NotNull ArtifactoryConnection fromDescriptor(@NotNull final OAuthConnectionDescriptor descriptor,
@@ -39,9 +38,6 @@ public record ArtifactoryConnection(@NotNull String id,
         final var issuanceParams = new HashMap<>(params);
         if (params.getOrDefault("audience", "").isBlank()) {
             issuanceParams.put("audience", hostOf(artifactoryUrl));
-        }
-        if (params.getOrDefault("ttl_minutes", "").isBlank()) {
-            issuanceParams.put("ttl_minutes", String.valueOf(DEFAULT_TTL_MINUTES));
         }
         return new ArtifactoryConnection(
                 descriptor.getId(),

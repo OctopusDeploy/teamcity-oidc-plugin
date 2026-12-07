@@ -61,7 +61,7 @@ class ArtifactoryConnectionProviderTest {
     void offersTheSpecDefaults() {
         assertThat(provider.getDefaultProperties()).containsOnly(
                 Map.entry("algorithm", "RS256"),
-                Map.entry("ttl_minutes", "5"),
+                Map.entry("ttl_minutes", "10"),
                 Map.entry("token_variable_name", "artifactory.token"),
                 Map.entry("username_variable_name", "artifactory.username"));
     }
@@ -136,5 +136,13 @@ class ArtifactoryConnectionProviderTest {
                 .contains("aud: packages.octopushq.com")
                 .contains("ttl: 5m")
                 .contains("alg: RS256");
+    }
+
+    @Test
+    void describesAMissingLifetimeAsTheSharedDefault() {
+        final var params = valid();
+        params.remove("ttl_minutes");
+
+        assertThat(provider.describeConnection(params)).contains("ttl: 10m");
     }
 }

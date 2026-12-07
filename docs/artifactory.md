@@ -37,7 +37,7 @@ In the project that owns the builds, or a parent project, go to **Edit Project â
 | Provider name | â€” | Name of the OIDC integration in Artifactory. Required. |
 | Token parameter | `artifactory.token` | Parameter that receives the access token. Masked in build logs. |
 | Username parameter | `artifactory.username` | Parameter that receives the Artifactory username. |
-| Token lifetime (minutes) | `5` | Lifetime of the JWT. The JWT is used once, for the exchange; the access token's expiry is set on the identity mapping. |
+| Token lifetime (minutes) | `10` | Lifetime of the JWT. The JWT is used once, for the exchange; the access token's expiry is set on the identity mapping. |
 | Audience (`aud`) | The Artifactory URL's host | Must match the integration's **Audience**. |
 | Signing algorithm | RS256 | RS256, RS384 or ES256. |
 | Subject scoping | None | Dimensions added to the `sub` claim; see [Restricting access further](#restricting-access-further). |

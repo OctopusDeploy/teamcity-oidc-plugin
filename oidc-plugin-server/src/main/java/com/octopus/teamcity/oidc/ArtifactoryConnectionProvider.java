@@ -53,7 +53,6 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
     @Override
     public @NotNull Map<String, String> getDefaultProperties() {
         final var defaults = new LinkedHashMap<>(IssuanceSettingsForm.defaultProperties());
-        defaults.put("ttl_minutes", String.valueOf(ArtifactoryConnection.DEFAULT_TTL_MINUTES));
         defaults.put("token_variable_name", ArtifactoryConnection.DEFAULT_TOKEN_VARIABLE);
         defaults.put("username_variable_name", ArtifactoryConnection.DEFAULT_USERNAME_VARIABLE);
         return defaults;
@@ -69,9 +68,6 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
         final var issuance = new HashMap<>(params);
         if (params.getOrDefault("audience", "").isBlank()) {
             issuance.put("audience", ArtifactoryConnection.hostOf(url));
-        }
-        if (params.getOrDefault("ttl_minutes", "").isBlank()) {
-            issuance.put("ttl_minutes", String.valueOf(ArtifactoryConnection.DEFAULT_TTL_MINUTES));
         }
         return "url: " + url
                 + "\nprovider: " + params.getOrDefault("artifactory_provider_name", "")

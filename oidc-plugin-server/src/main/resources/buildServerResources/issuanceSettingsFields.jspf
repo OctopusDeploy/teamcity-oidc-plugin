@@ -8,14 +8,11 @@
     table, after its type-specific rows. The element ids are fixed, so include it at most once
     per page.
 
-    An including editor may set these page attributes first:
-      defaultTokenLifetimeMinutes - the lifetime its connection type uses when the field is blank
-      audienceBlankNote           - what a blank audience means for its connection type
+    An including editor may set the page attribute audienceBlankNote first: what a blank
+    audience means for its connection type.
 --%>
 <%
-    if (pageContext.getAttribute("defaultTokenLifetimeMinutes") == null) {
-        pageContext.setAttribute("defaultTokenLifetimeMinutes", EditorSupport.defaultTokenLifetimeMinutes());
-    }
+    pageContext.setAttribute("defaultTokenLifetimeMinutes", EditorSupport.defaultTokenLifetimeMinutes());
     pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
 %>
 <tr>

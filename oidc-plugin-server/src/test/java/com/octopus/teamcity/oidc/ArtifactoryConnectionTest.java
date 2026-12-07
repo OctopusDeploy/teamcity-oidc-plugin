@@ -40,7 +40,7 @@ class ArtifactoryConnectionTest {
                 "artifactory_url", "https://packages.octopushq.com",
                 "artifactory_provider_name", "teamcityprod")), ISSUER, 60);
 
-        assertThat(connection.settings().ttlMinutes()).isEqualTo(5);
+        assertThat(connection.settings().ttlMinutes()).isEqualTo(10);
         assertThat(connection.settings().signingAlgorithm()).isEqualTo("RS256");
         assertThat(connection.tokenVariableName()).isEqualTo("artifactory.token");
         assertThat(connection.usernameVariableName()).isEqualTo("artifactory.username");
