@@ -10,8 +10,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Refuses outbound calls to private, loopback, link-local, multicast, reserved, special-purpose and
- * cloud-platform addresses, and to IPv6 ranges that carry an IPv4 address (NAT64, 6to4, Teredo).
+ * Refuses outbound calls to private, loopback, link-local, multicast, reserved, documentation,
+ * special-purpose and cloud-platform addresses, and to IPv6 ranges that carry an IPv4 address
+ * (IPv4-translated, NAT64, 6to4, Teredo).
  * See {@link #DENIED}. A URL entered in TeamCity cannot make the server call its own network.
  *
  * <p>{@link #resolvePublicAddresses} returns the addresses it checked. A client that connects only
@@ -70,14 +71,20 @@ public class OutboundAddressGuard {
             Cidr.of("169.254.0.0", 16),
             Cidr.of("172.16.0.0", 12),
             Cidr.of("192.0.0.0", 24),
+            Cidr.of("192.0.2.0", 24),
             Cidr.of("192.168.0.0", 16),
             Cidr.of("198.18.0.0", 15),
+            Cidr.of("198.51.100.0", 24),
+            Cidr.of("203.0.113.0", 24),
             Cidr.of("224.0.0.0", 4),
             Cidr.of("240.0.0.0", 4),
             Cidr.of("::", 96),
+            Cidr.of("::ffff:0:0:0", 96),
             Cidr.of("64:ff9b::", 96),
             Cidr.of("64:ff9b:1::", 48),
+            Cidr.of("100::", 64),
             Cidr.of("2001::", 32),
+            Cidr.of("2001:db8::", 32),
             Cidr.of("2002::", 16),
             Cidr.of("fc00::", 7),
             Cidr.of("fe80::", 10),

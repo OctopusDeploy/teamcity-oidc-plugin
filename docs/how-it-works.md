@@ -139,11 +139,15 @@ sequenceDiagram
 > | `168.63.129.16` | Azure WireServer | An Azure platform endpoint reachable only from inside Azure. It is not a private address. |
 > | `192.0.0.0/24` | IETF protocol assignments (RFC 6890) | Infrastructure addresses, such as DS-Lite (`192.0.0.0/29`) and NAT64 discovery (`192.0.0.170`, `192.0.0.171`). No public service uses them. |
 > | `198.18.0.0/15` | Network benchmarking (RFC 2544) | Reserved for lab testing. Some networks use it internally. |
+> | `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` | IPv4 documentation ranges (RFC 5737) | Reserved for examples. No public service uses them; some networks use them internally. |
 > | `224.0.0.0/4` | IPv4 multicast | A group address, not a single server. An exchange has no valid use for it. |
 > | `240.0.0.0/4` | Reserved, including the broadcast address `255.255.255.255` | Not routable on the internet. |
 > | `::/96` | IPv4-compatible IPv6 (deprecated), including `::` and the IPv6 loopback `::1` | Can carry a private IPv4 address in IPv6 form, such as `::127.0.0.1`. |
+> | `::ffff:0:0:0/96` | IPv4-translated addresses (SIIT, RFC 7915) | A translator forwards them to the embedded IPv4 address, which can be private. |
 > | `64:ff9b::/96` | NAT64 well-known prefix | A NAT64 gateway forwards it to the embedded IPv4 address, which can be private. For example, `64:ff9b::a00:1` reaches `10.0.0.1`. |
 > | `64:ff9b:1::/48` | NAT64 local-use prefix (RFC 8215) | Same as the well-known prefix: a NAT64 gateway forwards it to the embedded IPv4 address, which can be private. |
+> | `100::/64` | IPv6 discard prefix (RFC 6666) | Routed to nowhere by design. No public service uses it. |
+> | `2001:db8::/32` | IPv6 documentation range (RFC 3849) | Reserved for examples. No public service uses it. |
 > | `2002::/16` | 6to4 (deprecated, RFC 7526) | A 6to4 relay forwards traffic to the IPv4 address embedded in the address, which can be private. The whole range is refused; few public services use it. |
 > | `2001::/32` | Teredo | Embeds the IPv4 addresses of a Teredo server and client, which can be private. The whole range is refused; few public services use it. |
 > | `fc00::/7` | IPv6 unique local | The IPv6 equivalent of the RFC 1918 private networks. Contains the AWS IPv6 metadata endpoint `fd00:ec2::254`. |
