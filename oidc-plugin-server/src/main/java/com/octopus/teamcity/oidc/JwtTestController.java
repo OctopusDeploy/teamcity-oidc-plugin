@@ -414,7 +414,7 @@ public class JwtTestController extends BaseController {
         return new TestStepException(switch (e.reason()) {
             case UNPARSEABLE_URL -> "serviceUrl could not be parsed: " + e.target();
             case UNRESOLVED_HOST -> "Could not resolve host: " + e.target();
-            case PRIVATE_ADDRESS -> "serviceUrl resolves to a private or link-local address — not allowed";
+            case PRIVATE_ADDRESS -> "serviceUrl resolves to a non-public address — not allowed";
         });
     }
 

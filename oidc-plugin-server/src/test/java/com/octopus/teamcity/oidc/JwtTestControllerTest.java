@@ -206,7 +206,7 @@ public class JwtTestControllerTest {
 
         assertThat((Boolean) result.get("ok")).isFalse();
         assertThat(result.getAsString("message"))
-                .isEqualTo("serviceUrl resolves to a private or link-local address — not allowed");
+                .isEqualTo("serviceUrl resolves to a non-public address — not allowed");
     }
 
     @Test
@@ -860,7 +860,7 @@ public class JwtTestControllerTest {
             "serviceUrl", "https://127.0.0.1", "audience", "aud"
         ));
         assertThat((Boolean) result.get("ok")).isFalse();
-        assertThat(result.getAsString("message")).contains("private");
+        assertThat(result.getAsString("message")).contains("non-public");
     }
 
     @Test
@@ -871,7 +871,7 @@ public class JwtTestControllerTest {
             "serviceUrl", "https://192.168.1.100", "audience", "aud"
         ));
         assertThat((Boolean) result.get("ok")).isFalse();
-        assertThat(result.getAsString("message")).contains("private");
+        assertThat(result.getAsString("message")).contains("non-public");
     }
 
     @Test
@@ -882,7 +882,7 @@ public class JwtTestControllerTest {
             "serviceUrl", "https://169.254.169.254", "audience", "aud"
         ));
         assertThat((Boolean) result.get("ok")).isFalse();
-        assertThat(result.getAsString("message")).contains("private");
+        assertThat(result.getAsString("message")).contains("non-public");
     }
 
     @Test
@@ -895,7 +895,7 @@ public class JwtTestControllerTest {
         ));
         assertThat((Boolean) result.get("ok")).isFalse();
         assertThat(result.getAsString("message"))
-                .isEqualTo("serviceUrl resolves to a private or link-local address — not allowed");
+                .isEqualTo("serviceUrl resolves to a non-public address — not allowed");
     }
 
     @Test
@@ -910,7 +910,7 @@ public class JwtTestControllerTest {
                 "serviceUrl", "https://127.0.0.1", "audience", "aud"
             ));
             assertThat((Boolean) result.get("ok")).isFalse();
-            assertThat(result.getAsString("message")).doesNotContain("private");
+            assertThat(result.getAsString("message")).doesNotContain("non-public");
             assertThat(result.getAsString("message")).contains("token");
         } finally {
             System.clearProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY);
