@@ -2,8 +2,10 @@ package com.octopus.teamcity.oidc;
 
 import jetbrains.buildServer.serverSide.oauth.OAuthConnectionDescriptor;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HashMap;
 
 /**
@@ -26,7 +28,7 @@ public record ArtifactoryConnection(@NotNull String id,
     public static final String PROVIDER_TYPE = "artifactory-oidc";
     public static final String DEFAULT_TOKEN_VARIABLE = "artifactory.token";
     public static final String DEFAULT_USERNAME_VARIABLE = "artifactory.username";
-    static final int DEFAULT_TTL_MINUTES = 5;
+    public static final int DEFAULT_TTL_MINUTES = 5;
 
     /** Reads a stored connection; a blank audience becomes the Artifactory URL's host. */
     public static @NotNull ArtifactoryConnection fromDescriptor(@NotNull final OAuthConnectionDescriptor descriptor,
@@ -57,16 +59,16 @@ public record ArtifactoryConnection(@NotNull String id,
         return new ConnectionIdentity(id, projectId);
     }
 
-    private static String hostOf(final String url) {
+    static @NotNull String hostOf(@NotNull final String url) {
         try {
             final var host = new URI(url).getHost();
             return host == null ? "" : host;
-        } catch (final java.net.URISyntaxException e) {
+        } catch (final URISyntaxException e) {
             return "";
         }
     }
 
-    private static String orDefault(final String value, final String fallback) {
+    static @NotNull String orDefault(@Nullable final String value, @NotNull final String fallback) {
         return value == null || value.isBlank() ? fallback : value.trim();
     }
 }

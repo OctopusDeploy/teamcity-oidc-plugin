@@ -7,9 +7,15 @@
     signing algorithm and subject scoping. Statically included inside a connection editor's
     table, after its type-specific rows. The element ids are fixed, so include it at most once
     per page.
+
+    An including editor may set these page attributes first:
+      defaultTokenLifetimeMinutes - the lifetime its connection type uses when the field is blank
+      audienceBlankNote           - what a blank audience means for its connection type
 --%>
 <%
-    pageContext.setAttribute("defaultTokenLifetimeMinutes", EditorSupport.defaultTokenLifetimeMinutes());
+    if (pageContext.getAttribute("defaultTokenLifetimeMinutes") == null) {
+        pageContext.setAttribute("defaultTokenLifetimeMinutes", EditorSupport.defaultTokenLifetimeMinutes());
+    }
     pageContext.setAttribute("maxTokenLifetimeMinutes", EditorSupport.maxTokenLifetimeMinutes());
 %>
 <tr>
@@ -24,7 +30,7 @@
     <th><nobr><label for="audience">Audience (<code>aud</code>):</label></nobr></th>
     <td>
         <props:textProperty name="audience" style="width:30em;"/>
-        <span class="smallNote jwt-field-note">Value for the <code>aud</code> claim. Leave blank to use the TeamCity server URL. Cloud providers often require a specific value here (e.g. <code>api://AzureADTokenExchange</code> for Entra ID).</span>
+        <span class="smallNote jwt-field-note">Value for the <code>aud</code> claim. <c:choose><c:when test="${not empty audienceBlankNote}"><c:out value="${audienceBlankNote}"/></c:when><c:otherwise>Leave blank to use the TeamCity server URL. Cloud providers often require a specific value here (e.g. <code>api://AzureADTokenExchange</code> for Entra ID).</c:otherwise></c:choose></span>
         <span class="error" id="error_audience"></span>
     </td>
 </tr>
