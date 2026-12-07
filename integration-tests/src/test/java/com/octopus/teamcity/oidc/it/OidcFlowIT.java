@@ -432,6 +432,24 @@ public class OidcFlowIT {
                 "Build configuration 'NoSuchBuild' was not found, or you do not have permission to edit its project.");
     }
 
+    @Test
+    void testConnectionExchangeIsAcceptedByOctopus() throws Exception {
+        final var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        final var jwt = tc.adminFormPost("/admin/jwtTest.html",
+                "step=jwt&algorithm=RS256&buildTypeId=buildType:" + BUILD_CONFIG_EXTERNAL_ID
+                        + "&audience=" + java.net.URLEncoder.encode(octopusExternalId, utf8));
+        org.assertj.core.api.Assertions.assertThat(jwt.get("ok")).as(jwt.toString()).isEqualTo(true);
+
+        log("Running Test Connection's exchange step against Octopus through Caddy...");
+        final var exchange = tc.adminFormPost("/admin/jwtTest.html",
+                "step=exchange&tokenRef=" + java.net.URLEncoder.encode(jwt.getAsString("tokenRef"), utf8)
+                        + "&serviceUrl=" + java.net.URLEncoder.encode("https://octopus-tls:8443", utf8)
+                        + "&audience=" + java.net.URLEncoder.encode(octopusExternalId, utf8));
+
+        org.assertj.core.api.Assertions.assertThat(exchange.get("ok")).as(exchange.toString()).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(exchange.getAsString("message")).startsWith("Exchange succeeded");
+    }
+
     /** Asks the Test Token Requester plugin to request a token, as the super user, the way another plugin would. */
     private static net.minidev.json.JSONObject requestEditTimeToken(final String connectionId,
                                                                     final String buildTypeId) throws Exception {

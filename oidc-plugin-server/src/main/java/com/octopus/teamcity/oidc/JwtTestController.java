@@ -20,6 +20,11 @@ import jetbrains.buildServer.web.openapi.WebControllerManager;
 import jetbrains.buildServer.web.util.SessionUser;
 import net.minidev.json.JSONObject;
 import net.minidev.json.parser.JSONParser;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +37,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -53,6 +59,7 @@ public class JwtTestController extends BaseController {
     private final OidcConnectionsManager connectionsManager;
     private final OidcIssuerUrlProvider issuerUrlProvider;
     private final HttpClient httpClient;
+    private final GuardedHttpsClient exchangeClient;
     private final CSRFFilter csrfFilter;
     private final OutboundAddressGuard addressGuard;
 
@@ -66,7 +73,15 @@ public class JwtTestController extends BaseController {
                              @NotNull final OutboundAddressGuard addressGuard) {
         this(controllerManager, minter, buildServer, connectionsManager, issuerUrlProvider,
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
-                new CSRFFilter(extensionHolder), addressGuard);
+                guardedClient(addressGuard), new CSRFFilter(extensionHolder), addressGuard);
+    }
+
+    private static GuardedHttpsClient guardedClient(final OutboundAddressGuard addressGuard) {
+        try {
+            return new GuardedHttpsClient(addressGuard);
+        } catch (final NoSuchAlgorithmException e) {
+            throw new IllegalStateException("No default TLS context", e);
+        }
     }
 
     JwtTestController(@NotNull final WebControllerManager controllerManager,
@@ -75,6 +90,7 @@ public class JwtTestController extends BaseController {
                       @NotNull final OidcConnectionsManager connectionsManager,
                       @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                       @NotNull final HttpClient httpClient,
+                      @NotNull final GuardedHttpsClient exchangeClient,
                       @NotNull final CSRFFilter csrfFilter,
                       @NotNull final OutboundAddressGuard addressGuard) {
         this.minter = minter;
@@ -82,6 +98,7 @@ public class JwtTestController extends BaseController {
         this.connectionsManager = connectionsManager;
         this.issuerUrlProvider = issuerUrlProvider;
         this.httpClient = httpClient;
+        this.exchangeClient = exchangeClient;
         this.csrfFilter = csrfFilter;
         this.addressGuard = addressGuard;
         controllerManager.registerController(PATH, this);
@@ -161,7 +178,8 @@ public class JwtTestController extends BaseController {
         // The exchange step (stepExchange) POSTs this token to an operator-supplied external URL.
         // If that URL is attacker-controlled, a valid signed JWT is delivered to them. Mitigations:
         //   1. Only admins with CHANGE_SERVER_SETTINGS can invoke this endpoint (enforced in doHandle).
-        //   2. Private/link-local addresses are blocked at the network level (requirePublicAddress).
+        //   2. Private/link-local addresses are refused, and the exchange connects only to addresses
+        //      the guard checked (GuardedHttpsClient).
         //   3. This 1-minute TTL caps the window in which a stolen token could be replayed — even
         //      if it reaches an attacker, it expires before most automated abuse is practical.
         // Requiring a non-empty audience does NOT help: an attacker simply supplies one.
@@ -352,9 +370,9 @@ public class JwtTestController extends BaseController {
         request.getSession().removeAttribute(SESSION_TOKEN_PREFIX + tokenRef);
 
         final var discoveryUrl = serviceUrl + "/.well-known/openid-configuration";
-        final var discoveryResp = httpGet(discoveryUrl);
-        if (discoveryResp.statusCode() != 200) {
-            throw new TestStepException("Service discovery returned HTTP " + discoveryResp.statusCode());
+        final var discoveryResp = sendToService(new HttpGet(discoveryUrl), Duration.ofSeconds(5));
+        if (discoveryResp.status() != 200) {
+            throw new TestStepException("Service discovery returned HTTP " + discoveryResp.status());
         }
         final var discoveryDoc = (JSONObject) new JSONParser(JSONParser.MODE_PERMISSIVE).parse(discoveryResp.body());
         final var tokenEndpoint = (String) discoveryDoc.get("token_endpoint");
@@ -372,15 +390,10 @@ public class JwtTestController extends BaseController {
                 + "&subject_token=" + encode(token)
                 + "&subject_token_type=" + encode("urn:ietf:params:oauth:token-type:jwt");
 
-        final var exchangeReq = HttpRequest.newBuilder()
-                .uri(resolvedEndpoint)
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(formBody))
-                .build();
-        final var exchangeResp = SecondaryNodeSecurityManager.runSafeNetworkOperation(
-                () -> httpClient.send(exchangeReq, HttpResponse.BodyHandlers.ofString()));
-        final var status = exchangeResp.statusCode();
+        final var exchangeReq = new HttpPost(resolvedEndpoint);
+        exchangeReq.setEntity(new StringEntity(formBody, ContentType.create("application/x-www-form-urlencoded")));
+        final var exchangeResp = sendToService(exchangeReq, Duration.ofSeconds(10));
+        final var status = exchangeResp.status();
         if (status < 200 || status >= 300) {
             final var bodySnippet = exchangeResp.body().length() > 200
                     ? exchangeResp.body().substring(0, 200) : exchangeResp.body();
@@ -393,11 +406,28 @@ public class JwtTestController extends BaseController {
         try {
             addressGuard.requirePublicAddress(url);
         } catch (final DisallowedAddressException e) {
-            throw new TestStepException(switch (e.reason()) {
-                case UNPARSEABLE_URL -> "serviceUrl could not be parsed: " + e.target();
-                case UNRESOLVED_HOST -> "Could not resolve host: " + e.target();
-                case PRIVATE_ADDRESS -> "serviceUrl resolves to a private or link-local address — not allowed";
-            });
+            throw refused(e);
+        }
+    }
+
+    private static TestStepException refused(final DisallowedAddressException e) {
+        return new TestStepException(switch (e.reason()) {
+            case UNPARSEABLE_URL -> "serviceUrl could not be parsed: " + e.target();
+            case UNRESOLVED_HOST -> "Could not resolve host: " + e.target();
+            case PRIVATE_ADDRESS -> "serviceUrl resolves to a private or link-local address — not allowed";
+        });
+    }
+
+    private GuardedHttpsClient.Response sendToService(final HttpUriRequestBase request, final Duration timeout)
+            throws TestStepException {
+        try {
+            return exchangeClient.send(request, timeout);
+        } catch (final DisallowedAddressException e) {
+            throw refused(e);
+        } catch (final IOException e) {
+            throw new TestStepException("Could not reach " + request.getScheme() + "://" + request.getAuthority()
+                    + request.getRequestUri() + " — "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
 

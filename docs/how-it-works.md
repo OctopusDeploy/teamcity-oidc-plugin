@@ -153,7 +153,7 @@ sequenceDiagram
 >
 > An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is checked as its IPv4 address.
 >
-> Test Connection checks the service URL's host once, before it sends any request. The discovery and exchange requests then look the host up again. A DNS record that changes between those lookups can send the requests to an address the check did not see. Test Connection limits that exposure in three ways: it requires `CHANGE_SERVER_SETTINGS`, it sends the exchange only to the service URL's host, and it never follows redirects.
+> Test Connection's discovery and exchange requests connect only to addresses the check allowed. The check is the HTTP client's DNS resolver; a DNS record that changes after the check cannot send a request to a different address. The exchange goes only to the service URL's host, and redirects are never followed.
 >
 > Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns off the address-range check; the URL must still parse and its host must still resolve. Use it only for local testing.
 
