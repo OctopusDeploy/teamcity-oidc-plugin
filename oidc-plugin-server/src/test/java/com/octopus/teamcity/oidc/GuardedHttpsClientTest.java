@@ -422,7 +422,9 @@ class GuardedHttpsClientTest {
     @Test
     void refusesAnUntrustedCertificate() throws Exception {
         final var server = tlsServer(hostServerContext, responding(200, "{}"));
-        final var defaultTrust = new GuardedHttpsClient(loopbackResolver, SSLContext.getDefault());
+        System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
+        // The constructor the plugin uses, so its choice of trust store is what is tested.
+        final var defaultTrust = new GuardedHttpsClient(new OutboundAddressGuard(host -> new InetAddress[]{LOOPBACK}));
 
         assertThatThrownBy(() -> postJson(defaultTrust, uri(HOST, server, "/token"), "{}", TIMEOUT))
                 .isInstanceOf(SSLHandshakeException.class);
