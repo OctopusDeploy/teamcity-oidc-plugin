@@ -424,6 +424,8 @@ public class JwtTestController extends BaseController {
             return exchangeClient.send(request, timeout);
         } catch (final DisallowedAddressException e) {
             throw refused(e);
+        } catch (final GuardedHttpsClient.ProxyConfiguredException e) {
+            throw new TestStepException(e.getMessage());
         } catch (final IOException e) {
             throw new TestStepException("Could not reach " + request.getScheme() + "://" + request.getAuthority()
                     + request.getRequestUri() + " — "

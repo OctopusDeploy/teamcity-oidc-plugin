@@ -159,6 +159,8 @@ sequenceDiagram
 >
 > Test Connection's discovery and exchange requests connect only to addresses the check allowed. The check is the HTTP client's DNS resolver; a DNS record that changes after the check cannot send a request to a different address. The exchange goes only to the service URL's host, and redirects are never followed.
 >
+> The discovery and exchange requests never go through a proxy. If the JVM's proxy settings (`https.proxyHost`, `socksProxyHost`, or `java.net.useSystemProxies`) would send the service URL through one, the step fails and names the host. Add the host to `http.nonProxyHosts` to connect directly.
+>
 > Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns off the address-range check; the URL must still parse and its host must still resolve. Use it only for local testing.
 
 ## Tokens for other plugins

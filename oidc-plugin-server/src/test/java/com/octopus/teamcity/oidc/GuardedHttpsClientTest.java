@@ -143,6 +143,9 @@ class GuardedHttpsClientTest {
             server.close();
         }
         System.clearProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY);
+        System.clearProperty("https.proxyHost");
+        System.clearProperty("https.proxyPort");
+        System.clearProperty("http.nonProxyHosts");
     }
 
     // ---- servers ---------------------------------------------------------------------------
@@ -443,18 +446,30 @@ class GuardedHttpsClientTest {
     }
 
     @Test
-    void ignoresProxySystemProperties() throws Exception {
+    void refusesARequestTheJvmWouldSendThroughAProxy() throws Exception {
         final var proxy = plainServer(this::recordRequest);
         final var server = tlsServer(hostServerContext, responding(200, "{}"));
         System.setProperty("https.proxyHost", LOOPBACK.getHostAddress());
         System.setProperty("https.proxyPort", String.valueOf(proxy.port()));
-        try {
-            postJson(client(), uri(HOST, server, "/token"), "{}", TIMEOUT);
-        } finally {
-            System.clearProperty("https.proxyHost");
-            System.clearProperty("https.proxyPort");
-        }
 
+        assertThatThrownBy(() -> postJson(client(), uri(HOST, server, "/token"), "secret-jwt", TIMEOUT))
+                .isInstanceOf(GuardedHttpsClient.ProxyConfiguredException.class)
+                .hasMessageContaining(HOST)
+                .hasMessageNotContaining("secret-jwt");
+        assertThat(lookups).isEmpty();
+        assertThat(proxy.accepted).hasValue(0);
+        assertThat(server.accepted).hasValue(0);
+    }
+
+    @Test
+    void connectsDirectlyToAHostExcludedFromTheProxy() throws Exception {
+        final var proxy = plainServer(this::recordRequest);
+        final var server = tlsServer(hostServerContext, responding(200, "{}"));
+        System.setProperty("https.proxyHost", LOOPBACK.getHostAddress());
+        System.setProperty("https.proxyPort", String.valueOf(proxy.port()));
+        System.setProperty("http.nonProxyHosts", HOST);
+
+        assertThat(postJson(client(), uri(HOST, server, "/token"), "{}", TIMEOUT).status()).isEqualTo(200);
         assertThat(proxy.accepted).hasValue(0);
         assertThat(server.accepted).hasValue(1);
     }

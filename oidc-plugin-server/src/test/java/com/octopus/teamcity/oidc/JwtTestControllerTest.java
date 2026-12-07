@@ -225,6 +225,23 @@ public class JwtTestControllerTest {
                 "Could not reach https://svc.example.com/.well-known/openid-configuration — SocketTimeoutException: Timed out after 5000 ms");
     }
 
+    @Test
+    void exchangeReportsThatTheJvmProxySettingsWouldBeUsed() throws Exception {
+        final var session = createMockSession();
+        final var tokenRef = issueTokenRef(session);
+        doThrow(new GuardedHttpsClient.ProxyConfiguredException("svc.example.com")).when(exchangeClient).send(any(), any());
+
+        final var result = callStep(Map.of(
+                "step", "exchange", "tokenRef", tokenRef,
+                "serviceUrl", "https://svc.example.com", "audience", "aud"
+        ), session);
+
+        assertThat((Boolean) result.get("ok")).isFalse();
+        assertThat(result.getAsString("message"))
+                .startsWith("The JVM proxy settings route svc.example.com through a proxy.")
+                .contains("http.nonProxyHosts");
+    }
+
     // ---- step=jwt ----
 
     private void mockBuildType(final String externalId) {

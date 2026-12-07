@@ -19,7 +19,11 @@ import org.jetbrains.annotations.NotNull;
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
@@ -34,9 +38,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * checked; a DNS change between check and connect cannot redirect the request. The host name is
  * still used for TLS SNI, certificate hostname verification and the {@code Host} header.
  *
- * <p>Only {@code https} URIs are accepted. Proxies, redirects, retries, cookies and content
- * compression are off. Callers build the request ({@code HttpGet}, {@code HttpPost} with any entity)
- * and pass it to {@link #send}, which also bounds the exchange's total time and the response size.
+ * <p>Only {@code https} URIs are accepted. Redirects, retries, cookies and content compression are
+ * off. Requests never go through a proxy; a request the JVM's {@link ProxySelector} would send
+ * through one is refused with {@link ProxyConfiguredException}. Callers build the request
+ * ({@code HttpGet}, {@code HttpPost} with any entity) and pass it to {@link #send}, which also bounds
+ * the exchange's total time and the response size.
  */
 public class GuardedHttpsClient {
 
@@ -56,6 +62,15 @@ public class GuardedHttpsClient {
         RefusedHostException(final DisallowedAddressException cause) {
             super(cause.target());
             initCause(cause);
+        }
+    }
+
+    /** The JVM's proxy settings route the request through a proxy, which this client does not use. */
+    public static final class ProxyConfiguredException extends IOException {
+        ProxyConfiguredException(final String host) {
+            super("The JVM proxy settings route " + host + " through a proxy. This request does not use a "
+                    + "proxy; it connects only to an address the address check allowed. Add " + host
+                    + " to http.nonProxyHosts to connect directly.");
         }
     }
 
@@ -103,12 +118,15 @@ public class GuardedHttpsClient {
      * allow outbound connections.
      *
      * @throws DisallowedAddressException if the guard refuses the host; no connection is made
+     * @throws ProxyConfiguredException if the JVM's proxy settings route the request through a proxy;
+     *                                   no connection is made
      */
     public @NotNull Response send(@NotNull final HttpUriRequestBase request, @NotNull final Duration timeout)
             throws IOException, DisallowedAddressException {
         if (!"https".equalsIgnoreCase(request.getScheme())) {
             throw new IOException("Only https URLs are allowed, not " + request.getScheme());
         }
+        requireNoProxy(request);
         // Socket timeouts bound each read, not the exchange; this bounds a server that drips bytes.
         final var timedOut = new AtomicBoolean();
         final var deadline = CompletableFuture.runAsync(() -> {
@@ -127,6 +145,22 @@ public class GuardedHttpsClient {
             throw e;
         } finally {
             deadline.cancel(false);
+        }
+    }
+
+    private static void requireNoProxy(final HttpUriRequestBase request) throws IOException {
+        final var selector = ProxySelector.getDefault();
+        if (selector == null) {
+            return;
+        }
+        final URI uri;
+        try {
+            uri = request.getUri();
+        } catch (final URISyntaxException e) {
+            throw new IOException("Request URI could not be parsed: " + e.getMessage());
+        }
+        if (selector.select(uri).stream().anyMatch(proxy -> proxy.type() != Proxy.Type.DIRECT)) {
+            throw new ProxyConfiguredException(uri.getHost());
         }
     }
 
