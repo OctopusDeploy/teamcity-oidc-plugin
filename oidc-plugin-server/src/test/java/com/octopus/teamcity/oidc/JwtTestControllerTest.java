@@ -50,6 +50,7 @@ public class JwtTestControllerTest {
     @Mock ServerPaths serverPaths;
     @Mock CSRFFilter csrfFilter;
     @Mock HttpClient httpClient;
+    @Mock GuardedHttpsClient exchangeClient;
     @Mock OidcConnectionsManager connectionsManager;
 
     @TempDir File tempDir;
@@ -78,7 +79,7 @@ public class JwtTestControllerTest {
         keyManager = TestJwtKeyManagerFactory.create(serverPaths);
         // Default: CSRF check passes. lenient() because some tests use GET (CSRF never reached).
         lenient().when(csrfFilter.validateRequest(any(), any())).thenReturn(true);
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
     }
 
     // ---- lifecycle ----
@@ -163,23 +164,82 @@ public class JwtTestControllerTest {
     }
 
     @Test
-    void exchangeRunsEveryOutboundCallViaSafeNetworkOperation() throws Exception {
-        try (final var sm = stubSafeNetwork()) {
-            final var session = createMockSession();
-            final var tokenRef = issueTokenRef(session);
-            final var discovery = mockResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
-            final var exchange = mockResponse(200, "{\"access_token\":\"ok\",\"token_type\":\"Bearer\"}");
-            doReturn(discovery).doReturn(exchange).when(httpClient).send(any(), any());
+    void exchangeSendsDiscoveryAndTokenRequestsThroughTheGuardedClient() throws Exception {
+        final var session = createMockSession();
+        final var tokenRef = issueTokenRef(session);
+        doReturn(serviceResponse(200, "{\"token_endpoint\":\"https://other.example.com/oauth/token?x=1\"}"))
+                .doReturn(serviceResponse(200, "{}"))
+                .when(exchangeClient).send(any(), any());
 
-            final var result = callStep(Map.of(
-                    "step", "exchange", "tokenRef", tokenRef,
-                    "serviceUrl", "https://svc.example.com", "audience", "aud"
-            ), session);
+        final var result = callStep(Map.of(
+                "step", "exchange", "tokenRef", tokenRef,
+                "serviceUrl", "https://svc.example.com", "audience", "aud"
+        ), session);
 
-            assertThat((Boolean) result.get("ok")).isTrue();
-            // DNS resolution, service discovery GET, and the token-exchange POST.
-            sm.verify(() -> SecondaryNodeSecurityManager.runSafeNetworkOperation(any(FuncThrow.class)), times(3));
-        }
+        assertThat((Boolean) result.get("ok")).isTrue();
+        final var requests = ArgumentCaptor.forClass(org.apache.hc.client5.http.classic.methods.HttpUriRequestBase.class);
+        verify(exchangeClient, times(2)).send(requests.capture(), any());
+        final var discovery = requests.getAllValues().get(0);
+        assertThat(discovery.getMethod()).isEqualTo("GET");
+        assertThat(discovery.getUri()).hasToString("https://svc.example.com/.well-known/openid-configuration");
+        final var exchange = requests.getAllValues().get(1);
+        assertThat(exchange.getMethod()).isEqualTo("POST");
+        assertThat(exchange.getUri()).hasToString("https://svc.example.com/oauth/token?x=1");
+        assertThat(exchange.getEntity().getContentType()).isEqualTo("application/x-www-form-urlencoded");
+        final var form = new String(exchange.getEntity().getContent().readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII);
+        assertThat(form).contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange",
+                "&audience=aud", "&subject_token=ey");
+        verifyNoInteractions(httpClient);
+    }
+
+    @Test
+    void exchangeReportsAnAddressTheGuardedClientRefuses() throws Exception {
+        final var session = createMockSession();
+        final var tokenRef = issueTokenRef(session);
+        doThrow(new DisallowedAddressException(DisallowedAddressException.Reason.PRIVATE_ADDRESS, "svc.example.com"))
+                .when(exchangeClient).send(any(), any());
+
+        final var result = callStep(Map.of(
+                "step", "exchange", "tokenRef", tokenRef,
+                "serviceUrl", "https://svc.example.com", "audience", "aud"
+        ), session);
+
+        assertThat((Boolean) result.get("ok")).isFalse();
+        assertThat(result.getAsString("message"))
+                .isEqualTo("serviceUrl resolves to a non-public address — not allowed");
+    }
+
+    @Test
+    void exchangeReportsAServiceItCannotReach() throws Exception {
+        final var session = createMockSession();
+        final var tokenRef = issueTokenRef(session);
+        doThrow(new java.net.SocketTimeoutException("Timed out after 5000 ms")).when(exchangeClient).send(any(), any());
+
+        final var result = callStep(Map.of(
+                "step", "exchange", "tokenRef", tokenRef,
+                "serviceUrl", "https://svc.example.com", "audience", "aud"
+        ), session);
+
+        assertThat((Boolean) result.get("ok")).isFalse();
+        assertThat(result.getAsString("message")).isEqualTo(
+                "Could not reach https://svc.example.com/.well-known/openid-configuration — SocketTimeoutException: Timed out after 5000 ms");
+    }
+
+    @Test
+    void exchangeReportsThatTheJvmProxySettingsWouldBeUsed() throws Exception {
+        final var session = createMockSession();
+        final var tokenRef = issueTokenRef(session);
+        doThrow(new GuardedHttpsClient.ProxyConfiguredException("svc.example.com")).when(exchangeClient).send(any(), any());
+
+        final var result = callStep(Map.of(
+                "step", "exchange", "tokenRef", tokenRef,
+                "serviceUrl", "https://svc.example.com", "audience", "aud"
+        ), session);
+
+        assertThat((Boolean) result.get("ok")).isFalse();
+        assertThat(result.getAsString("message"))
+                .startsWith("The JVM proxy settings route svc.example.com through a proxy.")
+                .contains("http.nonProxyHosts");
     }
 
     // ---- step=jwt ----
@@ -467,7 +527,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwtStepFailsWhenRootUrlIsNotHttps() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
         final var result = callStep(Map.of(
             "step", "jwt", "algorithm", "RS256", "ttl_minutes", "10", "audience", "aud"
         ));
@@ -480,7 +540,7 @@ public class JwtTestControllerTest {
 
     @Test
     void discoveryStepFailsWhenRootUrlIsNotHttps() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
         final var result = callStep(Map.of("step", "discovery"));
         assertThat((Boolean) result.get("ok")).isFalse();
         assertThat(result.getAsString("message")).contains("not HTTPS");
@@ -517,7 +577,7 @@ public class JwtTestControllerTest {
 
     @Test
     void discoveryUrlStripsQueryStringFromRootUrl() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
         doReturn(mockResponse(200, "{}")).when(httpClient).send(any(), any());
 
         callStep(Map.of("step", "discovery"));
@@ -530,7 +590,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwksUrlStripsQueryStringFromRootUrl() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com?v=1"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
         // Empty JWKS: parse succeeds, key lookup fails after send() — we only care the URL was right.
@@ -548,7 +608,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwksStepFailsWhenRootUrlIsNotHttps() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("http://teamcity.example.com"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
         final var result = callStep(Map.of("step", "jwks"));
         assertThat((Boolean) result.get("ok")).isFalse();
         assertThat(result.getAsString("message")).contains("not HTTPS");
@@ -609,9 +669,9 @@ public class JwtTestControllerTest {
     void exchangeStepSucceedsWhenTokenEndpointReturns200() throws Exception {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
-        final var discovery = mockResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
-        final var exchange = mockResponse(200, "{\"access_token\":\"fake-token\",\"token_type\":\"Bearer\"}");
-        doReturn(discovery).doReturn(exchange).when(httpClient).send(any(), any());
+        final var discovery = serviceResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
+        final var exchange = serviceResponse(200, "{\"access_token\":\"fake-token\",\"token_type\":\"Bearer\"}");
+        doReturn(discovery).doReturn(exchange).when(exchangeClient).send(any(), any());
 
         final var result = callStep(Map.of(
             "step", "exchange", "tokenRef", tokenRef,
@@ -625,9 +685,9 @@ public class JwtTestControllerTest {
     void exchangeStepFailsWhenTokenEndpointReturns401() throws Exception {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
-        final var discovery = mockResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
-        final var tokenResp = mockResponse(401, "{\"error\":\"invalid_token\"}");
-        doReturn(discovery).doReturn(tokenResp).when(httpClient).send(any(), any());
+        final var discovery = serviceResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
+        final var tokenResp = serviceResponse(401, "{\"error\":\"invalid_token\"}");
+        doReturn(discovery).doReturn(tokenResp).when(exchangeClient).send(any(), any());
 
         final var result = callStep(Map.of(
             "step", "exchange", "tokenRef", tokenRef,
@@ -642,10 +702,10 @@ public class JwtTestControllerTest {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
         // discovery doc advertises an internal hostname in token_endpoint
-        final var discovery = mockResponse(200,
+        final var discovery = serviceResponse(200,
             "{\"issuer\":\"http://internal-host\",\"token_endpoint\":\"http://internal-host/token\"}");
-        final var exchange = mockResponse(200, "{\"access_token\":\"ok\",\"token_type\":\"Bearer\"}");
-        doReturn(discovery).doReturn(exchange).when(httpClient).send(any(), any());
+        final var exchange = serviceResponse(200, "{\"access_token\":\"ok\",\"token_type\":\"Bearer\"}");
+        doReturn(discovery).doReturn(exchange).when(exchangeClient).send(any(), any());
 
         final var result = callStep(Map.of(
             "step", "exchange", "tokenRef", tokenRef,
@@ -659,7 +719,7 @@ public class JwtTestControllerTest {
     void exchangeStepFailsWhenDiscoveryDocMissingTokenEndpoint() throws Exception {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
-        doReturn(mockResponse(200, "{\"issuer\":\"http://svc\"}")).when(httpClient).send(any(), any());
+        doReturn(serviceResponse(200, "{\"issuer\":\"http://svc\"}")).when(exchangeClient).send(any(), any());
 
         final var result = callStep(Map.of(
             "step", "exchange", "tokenRef", tokenRef,
@@ -719,7 +779,7 @@ public class JwtTestControllerTest {
 
     @Test
     void jwtStepNormalizesIssuerWhenRootUrlHasTrailingSlash() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
         mockBuildType("MyBuildType");
         final var session = createMockSession();
         final var result = callStep(Map.of(
@@ -734,7 +794,7 @@ public class JwtTestControllerTest {
 
     @Test
     void discoveryStepSucceedsWhenRootUrlHasTrailingSlashButIssuerIsNormalized() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, csrfFilter, PUBLIC_GUARD);
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com/"), httpClient, exchangeClient, csrfFilter, PUBLIC_GUARD);
         doReturn(mockResponse(200, "{\"issuer\":\"https://tc.example.com\"}"))
             .when(httpClient).send(any(), any());
 
@@ -776,9 +836,9 @@ public class JwtTestControllerTest {
     void exchangeStepStripsTrailingSlashesFromServiceUrl() throws Exception {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
-        final var discovery = mockResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
-        final var exchange = mockResponse(200, "{\"access_token\":\"ok\",\"token_type\":\"Bearer\"}");
-        doReturn(discovery).doReturn(exchange).when(httpClient).send(any(), any());
+        final var discovery = serviceResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
+        final var exchange = serviceResponse(200, "{\"access_token\":\"ok\",\"token_type\":\"Bearer\"}");
+        doReturn(discovery).doReturn(exchange).when(exchangeClient).send(any(), any());
 
         final var result = callStep(Map.of(
             "step", "exchange", "tokenRef", tokenRef,
@@ -811,42 +871,55 @@ public class JwtTestControllerTest {
     @Test
     void exchangeStepBlocksLoopbackAddress() throws Exception {
         // Private address check happens before session lookup
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, exchangeClient, csrfFilter, new OutboundAddressGuard());
         final var result = callStep(Map.of(
             "step", "exchange",
             "serviceUrl", "https://127.0.0.1", "audience", "aud"
         ));
         assertThat((Boolean) result.get("ok")).isFalse();
-        assertThat(result.getAsString("message")).contains("private");
+        assertThat(result.getAsString("message")).contains("non-public");
     }
 
     @Test
     void exchangeStepBlocksRfc1918Address() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, exchangeClient, csrfFilter, new OutboundAddressGuard());
         final var result = callStep(Map.of(
             "step", "exchange",
             "serviceUrl", "https://192.168.1.100", "audience", "aud"
         ));
         assertThat((Boolean) result.get("ok")).isFalse();
-        assertThat(result.getAsString("message")).contains("private");
+        assertThat(result.getAsString("message")).contains("non-public");
     }
 
     @Test
     void exchangeStepBlocksLinkLocalAddress() throws Exception {
-        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, exchangeClient, csrfFilter, new OutboundAddressGuard());
         final var result = callStep(Map.of(
             "step", "exchange",
             "serviceUrl", "https://169.254.169.254", "audience", "aud"
         ));
         assertThat((Boolean) result.get("ok")).isFalse();
-        assertThat(result.getAsString("message")).contains("private");
+        assertThat(result.getAsString("message")).contains("non-public");
+    }
+
+    @Test
+    void exchangeRefusesAnAddressOnlyTheDenyListCovers() throws Exception {
+        final var cgnatGuard = new OutboundAddressGuard(host -> new InetAddress[]{InetAddress.getByName("100.64.0.1")});
+        controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, exchangeClient, csrfFilter, cgnatGuard);
+        final var result = callStep(Map.of(
+            "step", "exchange",
+            "serviceUrl", "https://artifactory.example.com", "audience", "aud"
+        ));
+        assertThat((Boolean) result.get("ok")).isFalse();
+        assertThat(result.getAsString("message"))
+                .isEqualTo("serviceUrl resolves to a non-public address — not allowed");
     }
 
     @Test
     void exchangeStepAllowsPrivateAddressWhenSystemPropertySet() throws Exception {
         System.setProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY, "true");
         try {
-            controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, csrfFilter, new OutboundAddressGuard());
+            controller = new JwtTestController(controllerManager, new JwtMinter(keyManager), buildServer, connectionsManager, providerFor("https://tc.example.com"), httpClient, exchangeClient, csrfFilter, new OutboundAddressGuard());
             // Private-address check is bypassed; HTTPS is still required.
             // Call fails later because no tokenRef was supplied — not due to the address check.
             final var result = callStep(Map.of(
@@ -854,7 +927,7 @@ public class JwtTestControllerTest {
                 "serviceUrl", "https://127.0.0.1", "audience", "aud"
             ));
             assertThat((Boolean) result.get("ok")).isFalse();
-            assertThat(result.getAsString("message")).doesNotContain("private");
+            assertThat(result.getAsString("message")).doesNotContain("non-public");
             assertThat(result.getAsString("message")).contains("token");
         } finally {
             System.clearProperty(OutboundAddressGuard.ALLOW_PRIVATE_ADDRESSES_PROPERTY);
@@ -865,7 +938,7 @@ public class JwtTestControllerTest {
     void exchangeStepFailsWhenServiceDiscoveryReturnsNon200() throws Exception {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
-        doReturn(mockResponse(404, "not found")).when(httpClient).send(any(), any());
+        doReturn(serviceResponse(404, "not found")).when(exchangeClient).send(any(), any());
 
         final var result = callStep(Map.of(
             "step", "exchange", "tokenRef", tokenRef,
@@ -934,9 +1007,9 @@ public class JwtTestControllerTest {
     void exchangeStepRemovesTokenFromSessionAfterUse() throws Exception {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
-        final var discovery = mockResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
-        final var exchangeResp = mockResponse(200, "{\"access_token\":\"ok\"}");
-        doReturn(discovery).doReturn(exchangeResp).when(httpClient).send(any(), any());
+        final var discovery = serviceResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
+        final var exchangeResp = serviceResponse(200, "{\"access_token\":\"ok\"}");
+        doReturn(discovery).doReturn(exchangeResp).when(exchangeClient).send(any(), any());
 
         callStep(Map.of("step", "exchange", "tokenRef", tokenRef,
             "serviceUrl", "https://svc.example.com", "audience", "aud"), session);
@@ -957,9 +1030,9 @@ public class JwtTestControllerTest {
         final var session = createMockSession();
         final var tokenRef = issueTokenRef(session);
 
-        final var discovery = mockResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
-        final var exchange = mockResponse(200, "{\"access_token\":\"ok\",\"token_type\":\"Bearer\"}");
-        doReturn(discovery).doReturn(exchange).when(httpClient).send(any(), any());
+        final var discovery = serviceResponse(200, "{\"token_endpoint\":\"https://svc.example.com/token\"}");
+        final var exchange = serviceResponse(200, "{\"access_token\":\"ok\",\"token_type\":\"Bearer\"}");
+        doReturn(discovery).doReturn(exchange).when(exchangeClient).send(any(), any());
 
         final var result = callStep(Map.of(
             "step", "exchange", "tokenRef", tokenRef,
@@ -979,6 +1052,10 @@ public class JwtTestControllerTest {
     }
 
     // ---- helpers ----
+
+    private static GuardedHttpsClient.Response serviceResponse(final int status, final String body) {
+        return new GuardedHttpsClient.Response(status, body);
+    }
 
     @SuppressWarnings("unchecked")
     private static HttpResponse<String> mockResponse(final int status, final String body) {
