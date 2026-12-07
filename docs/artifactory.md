@@ -190,7 +190,7 @@ With either approach:
 
 ### "Try Exchange" does not work with Artifactory
 
-The build feature editor's **Try Exchange** button targets [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)-conforming OIDC token endpoints. It will fail against Artifactory for two separate reasons:
+The OIDC Identity Token build feature editor's **Try Exchange** button targets [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)-conforming OIDC token endpoints. It will fail against Artifactory for two separate reasons:
 
 1. **The button discovers before it exchanges.** It only asks for a base "Service URL" and then probes `<serviceUrl>/.well-known/openid-configuration` to locate the token endpoint. Artifactory is an OIDC consumer, not an issuer, so it doesn't publish a discovery document — the probe 404s and the exchange step is never reached.
 2. **The request shape differs from RFC 8693.** Even if discovery were skipped, the exchange call itself would still fail:
@@ -201,4 +201,4 @@ The build feature editor's **Try Exchange** button targets [RFC 8693](https://da
    | `subject_token_type` | `urn:ietf:params:oauth:token-type:jwt`                                                                           | `urn:ietf:params:oauth:token-type:id_token`                        |
    | Provider selection   | Single token endpoint per issuer                                                                                 | Requires a `provider_name` field naming the configured integration |
 
-Verify the integration with a real build step using the `curl` example above instead.
+To verify the integration, run a build with the [Artifactory Access Token build feature](#3-add-the-artifactory-access-token-build-feature). The build reaches an agent only if the exchange succeeds; a failed exchange fails the build at start, and the build problem gives the reason. For builds that exchange the token in a script, run the [`curl` example](#exchanging-the-token-in-a-script) in a build step.
