@@ -36,6 +36,38 @@ the build fails with an error identifying the missing connection.
 
 When `connection_id` is unset, the build feature's inline parameters are used.
 
+## Artifactory token exchange
+
+The Artifactory Access Token build feature runs in the same build-start step. For each such feature, the plugin signs a JWT with its Artifactory (OIDC) connection's settings, and the server exchanges that JWT with Artifactory. The build receives the Artifactory token and username, not the JWT. A failed exchange fails the build before it reaches an agent.
+
+```mermaid
+sequenceDiagram
+    participant TC as TeamCity
+    participant Plugin as BuildCredentialsStartContext
+    participant KM as JwtKeyManager
+    participant AF as Artifactory
+
+    TC->>Plugin: updateParameters(buildStartContext)
+    Plugin->>Plugin: find Artifactory Access Token features on this build
+    loop each feature
+        Plugin->>Plugin: resolve its Artifactory (OIDC) connection
+        Plugin->>KM: sign(claims, algorithm)
+        KM-->>Plugin: SignedJWT
+        Plugin->>AF: POST /access/api/v1/oidc/token<br/>(subject_token=JWT, provider_name)
+        AF->>TC: GET /.well-known/jwks.json
+        TC-->>AF: public keys
+        alt identity mapping matched
+            AF-->>Plugin: {access_token, username, expires_in}
+            Plugin->>TC: addSharedParameter("artifactory.token", …)<br/>addSharedParameter("artifactory.username", …)
+        else exchange failed
+            AF-->>Plugin: HTTP 403 {errors}
+            Plugin-->>TC: fail the build with the reason
+        end
+    end
+```
+
+The exchange request goes only to an address the [private-address check](#test-connection) allowed, never through a proxy, and does not follow redirects. Both parameter names are set on the connection; the token parameter is masked.
+
 ## Token verification by relying parties (e.g. cloud providers)
 
 A build step sends `%jwt.token%` to the cloud provider (e.g. as a header or request body). The provider verifies it using the standard OIDC discovery protocol — no prior configuration of public keys is needed.
