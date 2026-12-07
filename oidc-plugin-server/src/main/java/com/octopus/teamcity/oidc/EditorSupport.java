@@ -20,15 +20,18 @@ public class EditorSupport {
     private static volatile OidcIssuerUrlProvider staticIssuerUrlProvider;
     private static volatile OidcSettingsManager staticSettingsManager;
     private static volatile OidcConnectionsManager staticOidcConnectionsManager;
+    private static volatile ArtifactoryConnectionsManager staticArtifactoryConnectionsManager;
 
     public EditorSupport(@NotNull final SBuildServer buildServer,
                          @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
                          @NotNull final OidcSettingsManager settingsManager,
-                         @NotNull final OidcConnectionsManager oidcConnectionsManager) {
+                         @NotNull final OidcConnectionsManager oidcConnectionsManager,
+                         @NotNull final ArtifactoryConnectionsManager artifactoryConnectionsManager) {
         staticBuildServer = buildServer;
         staticIssuerUrlProvider = issuerUrlProvider;
         staticSettingsManager = settingsManager;
         staticOidcConnectionsManager = oidcConnectionsManager;
+        staticArtifactoryConnectionsManager = artifactoryConnectionsManager;
     }
 
     /** Used by the edit JSP to check the issuer URL without Spring context access. */
@@ -114,6 +117,14 @@ public class EditorSupport {
     /** The OIDC Identity Token connections visible from the project being edited, for the feature's dropdown. */
     public static @NotNull List<OidcConnection> oidcConnectionsFor(@Nullable final String buildTypeIdParam) {
         final var manager = staticOidcConnectionsManager;
+        final var project = editedProject(buildTypeIdParam);
+        if (manager == null || project == null) return List.of();
+        return manager.listAvailable(project);
+    }
+
+    /** The Artifactory (OIDC) connections visible from the project being edited, for the feature's dropdown. */
+    public static @NotNull List<ArtifactoryConnection> artifactoryConnectionsFor(@Nullable final String buildTypeIdParam) {
+        final var manager = staticArtifactoryConnectionsManager;
         final var project = editedProject(buildTypeIdParam);
         if (manager == null || project == null) return List.of();
         return manager.listAvailable(project);

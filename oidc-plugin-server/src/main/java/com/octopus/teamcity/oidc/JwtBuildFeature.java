@@ -92,20 +92,9 @@ public class JwtBuildFeature extends BuildFeature {
         return sb.toString();
     }
 
-    /**
-     * {@code describeParameters} has only the params map — no build/project context — so the
-     * connection cannot be resolved against a known project. Connections are inherited
-     * downward, and TC's {@code findConnectionById} walks upward (project + ancestors), so a
-     * connection is only visible from its owning project or a descendant. Hence this scans
-     * every project and returns the first that can resolve the id. (Resolving against root
-     * alone would only find connections defined directly at root.)
-     */
+    /** {@code describeParameters} has only the params map, with no project to resolve the connection from. */
     private Optional<OidcConnection> resolveConnectionFromProjectOrAncestor(final String connectionId) {
-        for (final var project : buildServer.getProjectManager().getProjects()) {
-            final var resolved = oidcConnectionsManager.resolve(project, connectionId);
-            if (resolved.isPresent()) return resolved;
-        }
-        return Optional.empty();
+        return oidcConnectionsManager.resolveFromAnyProject(buildServer.getProjectManager().getProjects(), connectionId);
     }
 
     @Nullable

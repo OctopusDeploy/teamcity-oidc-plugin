@@ -6,6 +6,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -58,6 +59,23 @@ public class ConnectionLookup {
                             settingsManager.load().maxTokenLifetimeMinutes()));
                 }
             }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Resolves {@code connectionId} from the first of {@code projects} that can, for callers with
+     * no project context. A connection is visible only from its owning project and descendants, so
+     * resolving from the root alone finds only connections the root owns.
+     */
+    public <C extends IssuingConnection> @NotNull Optional<C> resolveFromAnyProject(
+            @NotNull final Collection<SProject> projects,
+            @NotNull final String connectionId,
+            @NotNull final String providerType,
+            @NotNull final ConnectionReader<C> reader) {
+        for (final var project : projects) {
+            final var resolved = resolve(project, connectionId, providerType, reader);
+            if (resolved.isPresent()) return resolved;
         }
         return Optional.empty();
     }
