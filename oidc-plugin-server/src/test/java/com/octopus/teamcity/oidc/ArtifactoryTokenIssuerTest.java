@@ -87,8 +87,8 @@ class ArtifactoryTokenIssuerTest {
     private static ArtifactoryConnection connection(final String id, final String tokenVariable,
                                                     final String usernameVariable) {
         return new ArtifactoryConnection(id, "_Root", "Artifactory " + id,
-                new IssuanceSettings("packages.octopushq.com", 5, "RS256", Set.of("connection")),
-                "https://packages.octopushq.com", "teamcityprod", tokenVariable, usernameVariable);
+                new IssuanceSettings("artifactory.example.com", 5, "RS256", Set.of("connection")),
+                "https://artifactory.example.com", "teamcityprod", tokenVariable, usernameVariable);
     }
 
     private static ArtifactoryConnection connection(final String id) {
@@ -207,8 +207,8 @@ class ArtifactoryTokenIssuerTest {
         final var connection = connection("PROJECT_EXT_9");
         resolves(connection);
         final var message = "Artifactory token exchange failed for connection 'Artifactory PROJECT_EXT_9' "
-                + "(PROJECT_EXT_9) at https://packages.octopushq.com, provider 'teamcityprod': HTTP 403";
-        when(exchange.exchange(connection, JWT)).thenThrow(new ArtifactoryExchangeException(message));
+                + "(PROJECT_EXT_9) at https://artifactory.example.com, provider 'teamcityprod': HTTP 403";
+        when(exchange.exchange(connection, JWT)).thenThrow(new ArtifactoryExchangeException(message, JWT));
 
         assertThatThrownBy(() -> issuer.issue(build))
                 .isInstanceOf(RuntimeException.class)
@@ -265,7 +265,7 @@ class ArtifactoryTokenIssuerTest {
             assertThat(record.getLevel()).isEqualTo(Level.INFO);
             assertThat(record.getMessage()).isEqualTo("JWT plugin: Artifactory token issued for build 42 "
                     + "(connection PROJECT_EXT_9 in project _Root, provider teamcityprod, "
-                    + "url https://packages.octopushq.com, username teamcityprod/teamcity-legacy, expires_in 14400)");
+                    + "url https://artifactory.example.com, username teamcityprod/teamcity-legacy, expires_in 14400)");
             assertThat(record.getMessage()).doesNotContain("secret-access-token").doesNotContain(JWT);
         });
     }

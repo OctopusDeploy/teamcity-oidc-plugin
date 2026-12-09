@@ -20,8 +20,8 @@ import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
 
 /**
  * Exchanges a JWT for an Artifactory access token at JFrog's OIDC token endpoint. Failures are
- * {@link ArtifactoryExchangeException}s naming the connection, URL and provider; their messages
- * never contain the JWT or a token.
+ * {@link ArtifactoryExchangeException}s naming the connection, URL and provider. Their messages never
+ * contain the JWT, which the exception removes, or the access token, which no failure reads.
  */
 public class ArtifactoryTokenExchange {
 
@@ -38,7 +38,7 @@ public class ArtifactoryTokenExchange {
     public @NotNull ArtifactoryToken exchange(@NotNull final ArtifactoryConnection connection,
                                               @NotNull final String jwt) throws ArtifactoryExchangeException {
         if (!OidcUrlUtils.isHttpsUrl(connection.artifactoryUrl())) {
-            throw failure(connection, connection.artifactoryUrl() + " must use HTTPS");
+            throw failure(connection, jwt, connection.artifactoryUrl() + " must use HTTPS");
         }
         final var request = new HttpPost(tokenUri(connection.artifactoryUrl()));
         request.setEntity(new StringEntity(requestBody(connection, jwt), ContentType.APPLICATION_JSON));
@@ -47,24 +47,24 @@ public class ArtifactoryTokenExchange {
         try {
             response = client.send(request, TIMEOUT);
         } catch (final DisallowedAddressException e) {
-            throw failure(connection, switch (e.reason()) {
+            throw failure(connection, jwt, switch (e.reason()) {
                 case UNPARSEABLE_URL -> "the URL could not be parsed";
                 case UNRESOLVED_HOST -> "could not resolve " + e.target();
                 case PRIVATE_ADDRESS -> e.target() + " resolves to a non-public address";
             });
         } catch (final GuardedHttpsClient.ProxyConfiguredException e) {
-            throw failure(connection, e.getMessage());
+            throw failure(connection, jwt, e.getMessage());
         } catch (final SocketTimeoutException e) {
-            throw failure(connection, "the request timed out");
+            throw failure(connection, jwt, "the request timed out");
         } catch (final IOException e) {
-            throw failure(connection, "the request failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            throw failure(connection, jwt, "the request failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
 
         if (response.status() != 200) {
             final var errorText = errorText(response.body());
-            throw failure(connection, "HTTP " + response.status() + (errorText.isEmpty() ? "" : ": " + errorText));
+            throw failure(connection, jwt, "HTTP " + response.status() + (errorText.isEmpty() ? "" : ": " + errorText));
         }
-        return token(connection, response.body());
+        return token(connection, jwt, response.body());
     }
 
     /** Drops any query or fragment on the base URL, which plain concatenation would append the path to. */
@@ -83,13 +83,13 @@ public class ArtifactoryTokenExchange {
         return body.toJSONString();
     }
 
-    private static ArtifactoryToken token(final ArtifactoryConnection connection, final String body)
+    private static ArtifactoryToken token(final ArtifactoryConnection connection, final String jwt, final String body)
             throws ArtifactoryExchangeException {
         final var json = parseObject(body);
         final var accessToken = json == null ? null : stringOrNull(json.get("access_token"));
         final var username = json == null ? null : stringOrNull(json.get("username"));
         if (accessToken == null || username == null) {
-            throw failure(connection, "the response had no access_token or username");
+            throw failure(connection, jwt, "the response had no access_token or username");
         }
         final var expiresIn = json.get("expires_in") instanceof Number n ? n.longValue() : 0L;
         return new ArtifactoryToken(accessToken, username, expiresIn);
@@ -123,10 +123,11 @@ public class ArtifactoryTokenExchange {
         return value instanceof String s && !s.isBlank() ? s : null;
     }
 
-    private static ArtifactoryExchangeException failure(final ArtifactoryConnection connection, final String reason) {
+    private static ArtifactoryExchangeException failure(final ArtifactoryConnection connection, final String jwt,
+                                                        final String reason) {
         return new ArtifactoryExchangeException("Artifactory token exchange failed for connection '"
                 + sanitize(connection.displayName()) + "' (" + sanitize(connection.id()) + ") at "
                 + sanitize(connection.artifactoryUrl()) + ", provider '" + sanitize(connection.providerName())
-                + "': " + sanitize(reason));
+                + "': " + sanitize(reason), jwt);
     }
 }

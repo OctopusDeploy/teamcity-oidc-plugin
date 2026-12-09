@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 class ArtifactoryTokenExchangeTest {
 
     private static final String JWT = "eyJ.secret.jwt";
-    private static final String URL = "https://packages.octopushq.com";
+    private static final String URL = "https://artifactory.example.com";
 
     private GuardedHttpsClient client;
     private ArtifactoryTokenExchange exchange;
@@ -47,7 +47,7 @@ class ArtifactoryTokenExchangeTest {
 
     private static ArtifactoryConnection connection(final String url) {
         return new ArtifactoryConnection("PROJECT_EXT_9", "project1", "Artifactory prod",
-                new IssuanceSettings("packages.octopushq.com", 5, "RS256", Set.of()),
+                new IssuanceSettings("artifactory.example.com", 5, "RS256", Set.of()),
                 url, "teamcityprod", "artifactory.token", "artifactory.username");
     }
 
@@ -79,7 +79,7 @@ class ArtifactoryTokenExchangeTest {
         verify(client).send(request.capture(), timeout.capture());
         assertThat(request.getValue().getMethod()).isEqualTo("POST");
         assertThat(request.getValue().getUri())
-                .isEqualTo(URI.create("https://packages.octopushq.com/access/api/v1/oidc/token"));
+                .isEqualTo(URI.create("https://artifactory.example.com/access/api/v1/oidc/token"));
         assertThat(request.getValue().getEntity().getContentType()).startsWith("application/json");
         assertThat(timeout.getValue()).isEqualTo(Duration.ofSeconds(30));
         final var body = (JSONObject) new JSONParser(JSONParser.MODE_PERMISSIVE)
@@ -95,12 +95,12 @@ class ArtifactoryTokenExchangeTest {
     void appendsTheTokenPathToTheUrlsPathNotItsQuery() throws Exception {
         respond(200, "{\"access_token\":\"t\",\"username\":\"u\",\"expires_in\":1}");
 
-        exchange.exchange(connection("https://packages.octopushq.com/artifactory?x=1"), JWT);
+        exchange.exchange(connection("https://artifactory.example.com/artifactory?x=1"), JWT);
 
         final var request = ArgumentCaptor.forClass(HttpUriRequestBase.class);
         verify(client).send(request.capture(), any());
         assertThat(request.getValue().getUri())
-                .isEqualTo(URI.create("https://packages.octopushq.com/artifactory/access/api/v1/oidc/token"));
+                .isEqualTo(URI.create("https://artifactory.example.com/artifactory/access/api/v1/oidc/token"));
     }
 
     @Test
@@ -118,7 +118,7 @@ class ArtifactoryTokenExchangeTest {
 
         assertThat(failureMessage())
                 .isEqualTo("Artifactory token exchange failed for connection 'Artifactory prod' (PROJECT_EXT_9) at "
-                        + "https://packages.octopushq.com, provider 'teamcityprod': HTTP 502")
+                        + "https://artifactory.example.com, provider 'teamcityprod': HTTP 502")
                 .doesNotContain("Bad gateway");
     }
 
@@ -164,31 +164,31 @@ class ArtifactoryTokenExchangeTest {
 
     @Test
     void refusesANonHttpsUrl() throws Exception {
-        assertThat(failureMessage(connection("http://packages.octopushq.com")))
-                .endsWith(": http://packages.octopushq.com must use HTTPS");
+        assertThat(failureMessage(connection("http://artifactory.example.com")))
+                .endsWith(": http://artifactory.example.com must use HTTPS");
         verify(client, never()).send(any(), any());
     }
 
     @Test
     void refusesAPrivateAddress() throws Exception {
         when(client.send(any(), any())).thenThrow(new DisallowedAddressException(
-                DisallowedAddressException.Reason.PRIVATE_ADDRESS, "packages.octopushq.com"));
+                DisallowedAddressException.Reason.PRIVATE_ADDRESS, "artifactory.example.com"));
 
-        assertThat(failureMessage()).endsWith(": packages.octopushq.com resolves to a non-public address");
+        assertThat(failureMessage()).endsWith(": artifactory.example.com resolves to a non-public address");
     }
 
     @Test
     void reportsAnUnresolvedHost() throws Exception {
         when(client.send(any(), any())).thenThrow(new DisallowedAddressException(
-                DisallowedAddressException.Reason.UNRESOLVED_HOST, "packages.octopushq.com"));
+                DisallowedAddressException.Reason.UNRESOLVED_HOST, "artifactory.example.com"));
 
-        assertThat(failureMessage()).endsWith(": could not resolve packages.octopushq.com");
+        assertThat(failureMessage()).endsWith(": could not resolve artifactory.example.com");
     }
 
     @Test
     void reportsAProxyRefusal() throws Exception {
         when(client.send(any(), any())).thenThrow(
-                new GuardedHttpsClient.ProxyConfiguredException("packages.octopushq.com"));
+                new GuardedHttpsClient.ProxyConfiguredException("artifactory.example.com"));
 
         assertThat(failureMessage()).contains("http.nonProxyHosts");
     }
@@ -208,9 +208,14 @@ class ArtifactoryTokenExchangeTest {
                         .thenThrow(new java.io.IOException("Connection reset")))),
                 Arguments.of(Named.of("refused address", (Stub) c -> when(c.send(any(), any()))
                         .thenThrow(new DisallowedAddressException(
-                                DisallowedAddressException.Reason.PRIVATE_ADDRESS, "packages.octopushq.com")))),
+                                DisallowedAddressException.Reason.PRIVATE_ADDRESS, "artifactory.example.com")))),
                 Arguments.of(Named.of("proxy", (Stub) c -> when(c.send(any(), any()))
-                        .thenThrow(new GuardedHttpsClient.ProxyConfiguredException("packages.octopushq.com")))));
+                        .thenThrow(new GuardedHttpsClient.ProxyConfiguredException("artifactory.example.com")))),
+                Arguments.of(Named.of("error message echoing the JWT", (Stub) c -> when(c.send(any(), any()))
+                        .thenReturn(new GuardedHttpsClient.Response(401,
+                                "{\"errors\":[{\"message\":\"invalid token " + JWT + "\"}]}")))),
+                Arguments.of(Named.of("I/O failure naming the JWT", (Stub) c -> when(c.send(any(), any()))
+                        .thenThrow(new java.io.IOException("could not send " + JWT)))));
     }
 
     @ParameterizedTest
@@ -225,7 +230,23 @@ class ArtifactoryTokenExchangeTest {
     }
 
     @Test
+    void replacesAnEchoedJwtButKeepsTheRestOfTheError() throws Exception {
+        respond(401, "{\"errors\":[{\"message\":\"invalid token " + JWT + "\"}]}");
+
+        assertThat(failureMessage()).endsWith(": HTTP 401: invalid token [JWT]");
+    }
+
+    @Test
+    void replacesAJwtFragmentLeftByTheErrorTextCap() throws Exception {
+        final var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJwcm9qZWN0In0.c2lnbmF0dXJl";
+        final var padding = "x".repeat(ArtifactoryTokenExchange.MAX_ERROR_TEXT_LENGTH - 30);
+        respond(401, "{\"errors\":[{\"message\":\"" + padding + " " + jwt.substring(0, 40) + "\"}]}");
+
+        assertThat(failureMessage()).doesNotContain("eyJhbGciOiJSUzI1NiJ9").contains("[JWT]");
+    }
+
+    @Test
     void aNonHttpsFailureNeverContainsTheJwt() {
-        assertThat(failureMessage(connection("http://packages.octopushq.com"))).doesNotContain(JWT);
+        assertThat(failureMessage(connection("http://artifactory.example.com"))).doesNotContain(JWT);
     }
 }
