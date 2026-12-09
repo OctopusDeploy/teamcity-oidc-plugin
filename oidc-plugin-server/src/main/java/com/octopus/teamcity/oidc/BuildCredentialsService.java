@@ -45,6 +45,10 @@ public class BuildCredentialsService {
     /**
      * Throws, failing the build, when a handler cannot serve a feature or two features emit the
      * same parameter name. Builds without credential features are not cached.
+     *
+     * <p>A failure is cached until {@link #evict}, like a success. TeamCity ignores a passwords
+     * provider that throws; retrying for the build-start processor could issue credentials the
+     * masking set never saw.
      */
     public @NotNull BuildCredentials credentialsFor(@NotNull final SBuild build) {
         if (handlers.stream().allMatch(h -> build.getBuildFeaturesOfType(h.featureType()).isEmpty())) {
@@ -56,7 +60,6 @@ public class BuildCredentialsService {
         try {
             return issuing.get();
         } catch (final ExecutionException e) {
-            credentialsByBuildId.remove(buildId, issuing);
             if (e.getCause() instanceof final RuntimeException runtime) throw runtime;
             if (e.getCause() instanceof final Error error) throw error;
             throw new IllegalStateException(e.getCause());

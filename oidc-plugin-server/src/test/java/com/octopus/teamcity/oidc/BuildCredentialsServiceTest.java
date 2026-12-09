@@ -189,16 +189,31 @@ class BuildCredentialsServiceTest {
         assertThat(handler.issued.get()).isEqualTo(1);
     }
 
+    // TeamCity ignores a passwords provider that throws. A retry that then succeeded would give the
+    // build credentials the masking set never saw.
     @Test
-    void doesNotCacheAFailedIssue() {
+    void aFailedIssueFailsEveryLaterCallForTheBuild() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
         a.nextFailure = new IllegalStateException("transient");
         final var service = new BuildCredentialsService(List.of(a));
         final var build = build(1, "type-a");
 
         assertThatThrownBy(() -> service.credentialsFor(build)).hasMessage("transient");
+        assertThatThrownBy(() -> service.credentialsFor(build)).hasMessage("transient");
+        assertThat(a.issued).isEqualTo(1);
+    }
+
+    @Test
+    void evictAllowsAFailedBuildToIssueAgain() {
+        final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
+        a.nextFailure = new IllegalStateException("transient");
+        final var service = new BuildCredentialsService(List.of(a));
+        final var build = build(1, "type-a");
+        assertThatThrownBy(() -> service.credentialsFor(build)).hasMessage("transient");
+
+        service.evict(1);
+
         assertThat(service.credentialsFor(build).secrets()).containsExactly(Map.entry("jwt.token", "t"));
-        assertThat(a.issued).isEqualTo(2);
     }
 
     @Test
