@@ -29,6 +29,12 @@ public record ArtifactoryConnection(@NotNull String id,
     public static final String DEFAULT_TOKEN_VARIABLE = "artifactory.token";
     public static final String DEFAULT_USERNAME_VARIABLE = "artifactory.username";
 
+    public ArtifactoryConnection {
+        if (artifactoryUrl.endsWith("/")) {
+            throw new IllegalArgumentException("artifactoryUrl must not end with a trailing slash: " + artifactoryUrl);
+        }
+    }
+
     /** Reads a stored connection; a blank audience becomes the Artifactory URL's host. */
     public static @NotNull ArtifactoryConnection fromDescriptor(@NotNull final OAuthConnectionDescriptor descriptor,
                                                                 @NotNull final String issuerUrl,

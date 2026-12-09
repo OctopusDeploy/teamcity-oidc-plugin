@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -26,18 +27,18 @@ class ArtifactoryConnectionTest {
     @Test
     void defaultsTheAudienceToTheArtifactoryHost() {
         final var connection = ArtifactoryConnection.fromDescriptor(descriptor(Map.of(
-                "artifactory_url", "https://packages.octopushq.com/",
+                "artifactory_url", "https://artifactory.example.com/",
                 "artifactory_provider_name", "teamcityprod",
                 "audience", "")), ISSUER, 60);
 
-        assertThat(connection.settings().audience()).isEqualTo("packages.octopushq.com");
-        assertThat(connection.artifactoryUrl()).isEqualTo("https://packages.octopushq.com");
+        assertThat(connection.settings().audience()).isEqualTo("artifactory.example.com");
+        assertThat(connection.artifactoryUrl()).isEqualTo("https://artifactory.example.com");
     }
 
     @Test
     void defaultsTheLifetimeAndVariableNames() {
         final var connection = ArtifactoryConnection.fromDescriptor(descriptor(Map.of(
-                "artifactory_url", "https://packages.octopushq.com",
+                "artifactory_url", "https://artifactory.example.com",
                 "artifactory_provider_name", "teamcityprod")), ISSUER, 60);
 
         assertThat(connection.settings().ttlMinutes()).isEqualTo(10);
@@ -49,7 +50,7 @@ class ArtifactoryConnectionTest {
     @Test
     void keepsExplicitSettings() {
         final var connection = ArtifactoryConnection.fromDescriptor(descriptor(Map.of(
-                "artifactory_url", "https://packages.octopushq.com",
+                "artifactory_url", "https://artifactory.example.com",
                 "artifactory_provider_name", "teamcityprod",
                 "audience", "aud",
                 "ttl_minutes", "3",
@@ -76,5 +77,23 @@ class ArtifactoryConnectionTest {
                 "artifactory_provider_name", "teamcityprod")), ISSUER, 60);
 
         assertThat(connection.artifactoryUrl()).isEqualTo("not a url");
+    }
+
+    @Test
+    void stripsEveryTrailingSlashFromTheStoredUrl() {
+        final var connection = ArtifactoryConnection.fromDescriptor(descriptor(Map.of(
+                "artifactory_url", "https://artifactory.example.com/artifactory//",
+                "artifactory_provider_name", "teamcityprod")), ISSUER, 60);
+
+        assertThat(connection.artifactoryUrl()).isEqualTo("https://artifactory.example.com/artifactory");
+    }
+
+    @Test
+    void rejectsAUrlWithATrailingSlash() {
+        assertThatThrownBy(() -> new ArtifactoryConnection("PROJECT_EXT_9", "project1", "Artifactory prod",
+                new IssuanceSettings("artifactory.example.com", 10, "RS256", Set.of()),
+                "https://artifactory.example.com/", "teamcityprod", "artifactory.token", "artifactory.username"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("trailing slash");
     }
 }
