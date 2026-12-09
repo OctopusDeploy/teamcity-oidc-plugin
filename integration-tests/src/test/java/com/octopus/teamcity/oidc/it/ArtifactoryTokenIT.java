@@ -8,10 +8,11 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Artifactory Access Token feature against the fake JFrog token endpoints Caddy serves on
- * {@code teamcity-tls:9443} (issues a token) and {@code teamcity-tls:9444} (rejects the JWT with
- * a 403). The TeamCity server performs the exchange at build start; the build sees only the
- * Artifactory token and username.
+ * Runs builds that use the Artifactory Access Token feature against a fake Artifactory. Caddy
+ * stands in for Artifactory's OIDC token endpoint on two ports of its {@code teamcity-tls} alias:
+ * 9443 returns an access token, and 9444 returns the 403 Artifactory sends when no identity
+ * mapping matches the JWT. The builds check that they receive the Artifactory token and username,
+ * and never the JWT.
  */
 public class ArtifactoryTokenIT {
 
@@ -31,12 +32,12 @@ public class ArtifactoryTokenIT {
         tc.setRootUrl(SharedStack.TC_HTTPS_BASE);
         tc.createProject(PROJECT_ID, "_Root");
 
-        final var issuing = tc.createArtifactoryConnection(
+        final var connectionIdThatExpectsSuccess = tc.createArtifactoryConnection(
                 PROJECT_ID, "Fake Artifactory", "https://teamcity-tls:9443", "teamcityprod");
-        final var denying = tc.createArtifactoryConnection(
+        final var connectionIdThatExpectsFailure = tc.createArtifactoryConnection(
                 PROJECT_ID, "Fake Artifactory (no mapping)", "https://teamcity-tls:9444", "teamcityprod");
-        createBuildType(ISSUED_BUILD_ID, issuing);
-        createBuildType(DENIED_BUILD_ID, denying);
+        createBuildType(ISSUED_BUILD_ID, connectionIdThatExpectsSuccess);
+        createBuildType(DENIED_BUILD_ID, connectionIdThatExpectsFailure);
 
         tc.ensureAgentAuthorized();
     }

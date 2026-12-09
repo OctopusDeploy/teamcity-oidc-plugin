@@ -183,7 +183,11 @@ final class SharedStack {
     private static final GenericContainer<?> CADDY = new GenericContainer<>(CADDY_IMAGE)
             .withNetwork(NETWORK)
             .withNetworkAliases(CADDY_ALIAS, TC_ALT_ALIAS, OCTOPUS_CADDY_ALIAS)
-            // 9443 and 9444 serve a fake Artifactory token endpoint; see the Caddyfile.
+            // Each port terminates TLS with the test certificate; see the Caddyfile.
+            //   443  -> TeamCity (teamcity:8111)
+            //   8443 -> Octopus (octopus:8080)
+            //   9443 -> fake Artifactory token endpoint that issues a token
+            //   9444 -> fake Artifactory token endpoint that rejects every JWT with a 403
             .withExposedPorts(443, 8443, 9443, 9444)
             .withCopyFileToContainer(
                     MountableFile.forClasspathResource("Caddyfile"),
