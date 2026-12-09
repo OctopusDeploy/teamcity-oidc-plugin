@@ -27,7 +27,7 @@ public final class TokenVariableNameResolver {
     public static @NotNull String resolve(@NotNull final Map<String, String> featureParams,
                                           @NotNull final OidcConnectionsManager connections,
                                           @Nullable final SProject project) {
-        final var connectionId = featureParams.getOrDefault("connection_id", "").trim();
+        final var connectionId = featureParams.getOrDefault(ParameterNames.CONNECTION_ID, "").trim();
         final var connection = project == null || connectionId.isBlank()
                 ? Optional.<OidcConnection>empty()
                 : connections.resolve(project, connectionId);
@@ -36,7 +36,7 @@ public final class TokenVariableNameResolver {
 
     public static @NotNull String resolve(@NotNull final Map<String, String> featureParams,
                                           @NotNull final Optional<OidcConnection> connection) {
-        final var override = featureParams.getOrDefault("token_variable_name", "").trim();
+        final var override = featureParams.getOrDefault(ParameterNames.TOKEN_VARIABLE_NAME, "").trim();
         if (!override.isBlank()) {
             return override;
         }

@@ -7,8 +7,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,9 +54,10 @@ public class ArtifactoryTokenIssuer implements BuildCredentialsHandler {
                                                @Nullable final SProject project) {
         final var connection = project == null
                 ? Optional.<ArtifactoryConnection>empty()
-                : connectionsManager.resolve(project, featureParameters.getOrDefault("connection_id", "").trim());
+                : connectionsManager.resolve(project, featureParameters.getOrDefault(ParameterNames.CONNECTION_ID, "").trim());
+        // Not Set.of, which throws when a stored connection uses one name for both parameters.
         return connection
-                .<Set<String>>map(c -> new LinkedHashSet<>(List.of(c.tokenVariableName(), c.usernameVariableName())))
+                .<Set<String>>map(c -> new HashSet<>(List.of(c.tokenVariableName(), c.usernameVariableName())))
                 .orElse(Set.of(ArtifactoryConnection.DEFAULT_TOKEN_VARIABLE,
                         ArtifactoryConnection.DEFAULT_USERNAME_VARIABLE));
     }
@@ -77,11 +78,11 @@ public class ArtifactoryTokenIssuer implements BuildCredentialsHandler {
                     + build.getBuildId() + " — it has no build configuration to resolve the connection from");
         }
         final var project = build.getBuildType().getProject();
-        final var secrets = new LinkedHashMap<String, String>();
-        final var values = new LinkedHashMap<String, String>();
-        final var emitted = new LinkedHashSet<String>();
+        final var secrets = new HashMap<String, String>();
+        final var values = new HashMap<String, String>();
+        final var emitted = new HashSet<String>();
         for (final var feature : features) {
-            final var connection = resolve(project, feature.getParameters().getOrDefault("connection_id", "").trim());
+            final var connection = resolve(project, feature.getParameters().getOrDefault(ParameterNames.CONNECTION_ID, "").trim());
             for (final var name : List.of(connection.tokenVariableName(), connection.usernameVariableName())) {
                 if (!emitted.add(name)) {
                     throw new IllegalStateException("JWT plugin: two Artifactory Access Token build features emit the "

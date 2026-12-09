@@ -31,14 +31,14 @@ public record IssuanceSettings(@NotNull String audience,
             @NotNull final Map<String, String> params,
             @NotNull final String issuerUrl,
             final int maxTtlMinutes) {
-        final var rawAudience = params.getOrDefault("audience", "");
+        final var rawAudience = params.getOrDefault(ParameterNames.AUDIENCE, "");
         final var audience = rawAudience.isBlank() ? issuerUrl : rawAudience;
 
-        final var ttlMinutes = parseTtl(params.getOrDefault("ttl_minutes", String.valueOf(DEFAULT_TTL_MINUTES)), maxTtlMinutes);
+        final var ttlMinutes = parseTtl(params.getOrDefault(ParameterNames.TTL_MINUTES, String.valueOf(DEFAULT_TTL_MINUTES)), maxTtlMinutes);
 
-        final var algorithm = params.getOrDefault("algorithm", DEFAULT_ALGORITHM);
+        final var algorithm = params.getOrDefault(ParameterNames.ALGORITHM, DEFAULT_ALGORITHM);
 
-        final var subjectDimensions = parseSubjectDimensions(params.getOrDefault("subject_dimensions", ""));
+        final var subjectDimensions = parseSubjectDimensions(params.getOrDefault(ParameterNames.SUBJECT_DIMENSIONS, ""));
 
         return new IssuanceSettings(audience, ttlMinutes, algorithm, subjectDimensions);
     }

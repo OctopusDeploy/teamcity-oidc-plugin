@@ -18,18 +18,18 @@ public final class ConnectionInlineFieldCleaner {
 
     public static void stripInheritedFields(@NotNull final Map<String, String> params,
                                             @NotNull final OidcConnection connection) {
-        params.remove("audience");
-        params.remove("algorithm");
-        params.remove("subject_dimensions");
+        params.remove(ParameterNames.AUDIENCE);
+        params.remove(ParameterNames.ALGORITHM);
+        params.remove(ParameterNames.SUBJECT_DIMENSIONS);
 
-        final var rawTtl = params.getOrDefault("ttl_minutes", "").trim();
+        final var rawTtl = params.getOrDefault(ParameterNames.TTL_MINUTES, "").trim();
         if (rawTtl.isBlank()) {
-            params.remove("ttl_minutes");
+            params.remove(ParameterNames.TTL_MINUTES);
             return;
         }
         try {
             if (Integer.parseInt(rawTtl) == connection.settings().ttlMinutes()) {
-                params.remove("ttl_minutes");
+                params.remove(ParameterNames.TTL_MINUTES);
             }
         } catch (final NumberFormatException ignored) {
             // Unparseable: keep it, don't silently drop what the admin typed; runtime inherits the connection TTL.

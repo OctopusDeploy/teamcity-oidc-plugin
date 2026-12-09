@@ -53,8 +53,8 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
     @Override
     public @NotNull Map<String, String> getDefaultProperties() {
         final var defaults = new LinkedHashMap<>(IssuanceSettingsForm.defaultProperties());
-        defaults.put("token_variable_name", ArtifactoryConnection.DEFAULT_TOKEN_VARIABLE);
-        defaults.put("username_variable_name", ArtifactoryConnection.DEFAULT_USERNAME_VARIABLE);
+        defaults.put(ParameterNames.TOKEN_VARIABLE_NAME, ArtifactoryConnection.DEFAULT_TOKEN_VARIABLE);
+        defaults.put(ParameterNames.USERNAME_VARIABLE_NAME, ArtifactoryConnection.DEFAULT_USERNAME_VARIABLE);
         return defaults;
     }
 
@@ -64,13 +64,13 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
     }
 
     public @NotNull String describeConnection(@NotNull final Map<String, String> params) {
-        final var url = OidcUrlUtils.normalizeRootUrl(params.getOrDefault("artifactory_url", "").trim());
+        final var url = OidcUrlUtils.normalizeRootUrl(params.getOrDefault(ParameterNames.ARTIFACTORY_URL, "").trim());
         final var issuance = new HashMap<>(params);
-        if (params.getOrDefault("audience", "").isBlank()) {
-            issuance.put("audience", ArtifactoryConnection.hostOf(url));
+        if (params.getOrDefault(ParameterNames.AUDIENCE, "").isBlank()) {
+            issuance.put(ParameterNames.AUDIENCE, ArtifactoryConnection.hostOf(url));
         }
         return "url: " + url
-                + "\nprovider: " + params.getOrDefault("artifactory_provider_name", "")
+                + "\nprovider: " + params.getOrDefault(ParameterNames.ARTIFACTORY_PROVIDER_NAME, "")
                 + "\n" + IssuanceSettingsForm.describe(issuance)
                 + "\nvars: %" + tokenVariableName(params) + "%, %" + usernameVariableName(params) + "%";
     }
@@ -87,27 +87,27 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
 
     private Collection<InvalidProperty> validate(final Map<String, String> params) {
         final Collection<InvalidProperty> errors = new ArrayList<>();
-        if (params.getOrDefault("displayName", "").isBlank()) {
-            errors.add(new InvalidProperty("displayName", "Display name is required."));
+        if (params.getOrDefault(ParameterNames.DISPLAY_NAME, "").isBlank()) {
+            errors.add(new InvalidProperty(ParameterNames.DISPLAY_NAME, "Display name is required."));
         }
-        final var url = params.getOrDefault("artifactory_url", "").trim();
+        final var url = params.getOrDefault(ParameterNames.ARTIFACTORY_URL, "").trim();
         if (url.isEmpty()) {
-            errors.add(new InvalidProperty("artifactory_url", "Artifactory URL is required."));
+            errors.add(new InvalidProperty(ParameterNames.ARTIFACTORY_URL, "Artifactory URL is required."));
         } else if (!OidcUrlUtils.isHttpsUrl(url)) {
-            errors.add(new InvalidProperty("artifactory_url",
+            errors.add(new InvalidProperty(ParameterNames.ARTIFACTORY_URL,
                     "Artifactory URL must be an https:// URL, e.g. https://artifactory.example.com."));
         }
-        if (params.getOrDefault("artifactory_provider_name", "").isBlank()) {
-            errors.add(new InvalidProperty("artifactory_provider_name",
+        if (params.getOrDefault(ParameterNames.ARTIFACTORY_PROVIDER_NAME, "").isBlank()) {
+            errors.add(new InvalidProperty(ParameterNames.ARTIFACTORY_PROVIDER_NAME,
                     "Provider name is required: the name of the OIDC integration in Artifactory."));
         }
         errors.addAll(IssuanceSettingsForm.validate(params, oidcSettingsManager.load().maxTokenLifetimeMinutes()));
         final var tokenName = tokenVariableName(params);
         final var usernameName = usernameVariableName(params);
-        validateParameterName("token_variable_name", tokenName, errors);
-        validateParameterName("username_variable_name", usernameName, errors);
+        validateParameterName(ParameterNames.TOKEN_VARIABLE_NAME, tokenName, errors);
+        validateParameterName(ParameterNames.USERNAME_VARIABLE_NAME, usernameName, errors);
         if (tokenName.equals(usernameName)) {
-            errors.add(new InvalidProperty("username_variable_name",
+            errors.add(new InvalidProperty(ParameterNames.USERNAME_VARIABLE_NAME,
                     "The username parameter must differ from the token parameter."));
         }
         return errors;
@@ -122,12 +122,12 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
     }
 
     private static String tokenVariableName(final Map<String, String> params) {
-        return ArtifactoryConnection.orDefault(params.get("token_variable_name"),
+        return ArtifactoryConnection.orDefault(params.get(ParameterNames.TOKEN_VARIABLE_NAME),
                 ArtifactoryConnection.DEFAULT_TOKEN_VARIABLE);
     }
 
     private static String usernameVariableName(final Map<String, String> params) {
-        return ArtifactoryConnection.orDefault(params.get("username_variable_name"),
+        return ArtifactoryConnection.orDefault(params.get(ParameterNames.USERNAME_VARIABLE_NAME),
                 ArtifactoryConnection.DEFAULT_USERNAME_VARIABLE);
     }
 }

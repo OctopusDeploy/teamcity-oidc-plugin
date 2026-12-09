@@ -40,10 +40,10 @@ public record ArtifactoryConnection(@NotNull String id,
                                                                 @NotNull final String issuerUrl,
                                                                 final int maxTtlMinutes) {
         final var params = descriptor.getParameters();
-        final var artifactoryUrl = OidcUrlUtils.normalizeRootUrl(params.getOrDefault("artifactory_url", "").trim());
+        final var artifactoryUrl = OidcUrlUtils.normalizeRootUrl(params.getOrDefault(ParameterNames.ARTIFACTORY_URL, "").trim());
         final var issuanceParams = new HashMap<>(params);
-        if (params.getOrDefault("audience", "").isBlank()) {
-            issuanceParams.put("audience", hostOf(artifactoryUrl));
+        if (params.getOrDefault(ParameterNames.AUDIENCE, "").isBlank()) {
+            issuanceParams.put(ParameterNames.AUDIENCE, hostOf(artifactoryUrl));
         }
         return new ArtifactoryConnection(
                 descriptor.getId(),
@@ -51,9 +51,9 @@ public record ArtifactoryConnection(@NotNull String id,
                 descriptor.getConnectionDisplayName(),
                 IssuanceSettings.fromBuildFeatureParams(issuanceParams, issuerUrl, maxTtlMinutes),
                 artifactoryUrl,
-                params.getOrDefault("artifactory_provider_name", "").trim(),
-                orDefault(params.get("token_variable_name"), DEFAULT_TOKEN_VARIABLE),
-                orDefault(params.get("username_variable_name"), DEFAULT_USERNAME_VARIABLE));
+                params.getOrDefault(ParameterNames.ARTIFACTORY_PROVIDER_NAME, "").trim(),
+                orDefault(params.get(ParameterNames.TOKEN_VARIABLE_NAME), DEFAULT_TOKEN_VARIABLE),
+                orDefault(params.get(ParameterNames.USERNAME_VARIABLE_NAME), DEFAULT_USERNAME_VARIABLE));
     }
 
     @Override
