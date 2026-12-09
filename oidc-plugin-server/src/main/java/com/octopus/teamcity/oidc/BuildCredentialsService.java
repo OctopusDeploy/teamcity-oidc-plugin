@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.function.Function;
 
 import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
@@ -32,7 +34,9 @@ public class BuildCredentialsService {
     private record FeatureNames(String featureId, Set<String> names) { }
 
     private final List<BuildCredentialsHandler> handlers;
-    private final ConcurrentHashMap<Long, BuildCredentials> credentialsByBuildId = new ConcurrentHashMap<>();
+    // Issuing runs outside the map's lock: an Artifactory exchange can take 30 seconds, and
+    // computeIfAbsent would block every other caller whose key shares the bin.
+    private final ConcurrentHashMap<Long, FutureTask<BuildCredentials>> credentialsByBuildId = new ConcurrentHashMap<>();
 
     public BuildCredentialsService(@NotNull final List<BuildCredentialsHandler> handlers) {
         this.handlers = List.copyOf(handlers);
@@ -46,7 +50,20 @@ public class BuildCredentialsService {
         if (handlers.stream().allMatch(h -> build.getBuildFeaturesOfType(h.featureType()).isEmpty())) {
             return BuildCredentials.none();
         }
-        return credentialsByBuildId.computeIfAbsent(build.getBuildId(), id -> issue(build));
+        final var buildId = build.getBuildId();
+        final var issuing = credentialsByBuildId.computeIfAbsent(buildId, id -> new FutureTask<>(() -> issue(build)));
+        issuing.run();
+        try {
+            return issuing.get();
+        } catch (final ExecutionException e) {
+            credentialsByBuildId.remove(buildId, issuing);
+            if (e.getCause() instanceof final RuntimeException runtime) throw runtime;
+            if (e.getCause() instanceof final Error error) throw error;
+            throw new IllegalStateException(e.getCause());
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("JWT plugin: interrupted while issuing credentials for build " + buildId, e);
+        }
     }
 
     /** The parameter names the build's features emit, without issuing anything. */
