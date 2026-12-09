@@ -31,3 +31,9 @@
     respond @token `{"errors":[{"code":"FORBIDDEN","message":"no identity mapping found"}]}` 403
     respond 404
 }
+
+# Fake Artifactory OIDC token endpoint whose first exchange fails; see flaky-artifactory.py.
+:9445 {
+    tls /etc/caddy/tls/server.crt /etc/caddy/tls/server.key
+    reverse_proxy flaky-artifactory:8080
+}
