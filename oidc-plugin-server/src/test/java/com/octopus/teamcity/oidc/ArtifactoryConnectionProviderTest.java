@@ -80,6 +80,20 @@ class ArtifactoryConnectionProviderTest {
         assertThat(fields(validate(params))).containsExactly("artifactory_url");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"https://artifactory.example.com?x=1", "https://artifactory.example.com/#top",
+            "https://user:secret@artifactory.example.com"})
+    void rejectsAUrlWithAQueryFragmentOrUserInfo(final String url) {
+        final var params = valid();
+        params.put("artifactory_url", url);
+
+        final var errors = validate(params);
+
+        assertThat(fields(errors)).containsExactly("artifactory_url");
+        assertThat(errors.iterator().next().getInvalidReason())
+                .isEqualTo("Artifactory URL must not include a query, a fragment, or a user name and password.");
+    }
+
     @Test
     void requiresAProviderAndDisplayName() {
         final var params = valid();

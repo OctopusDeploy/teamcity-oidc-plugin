@@ -40,7 +40,10 @@ public class ArtifactoryTokenExchange {
         if (!OidcUrlUtils.isHttpsUrl(connection.artifactoryUrl())) {
             throw failure(connection, jwt, connection.artifactoryUrl() + " must use HTTPS");
         }
-        final var request = new HttpPost(tokenUri(connection.artifactoryUrl()));
+        if (OidcUrlUtils.hasQueryFragmentOrUserInfo(connection.artifactoryUrl())) {
+            throw failure(connection, jwt, "the URL must not include a query, a fragment, or a user name and password");
+        }
+        final var request = new HttpPost(URI.create(connection.artifactoryUrl() + TOKEN_PATH));
         request.setEntity(new StringEntity(requestBody(connection, jwt), ContentType.APPLICATION_JSON));
 
         final GuardedHttpsClient.Response response;
@@ -65,13 +68,6 @@ public class ArtifactoryTokenExchange {
             throw failure(connection, jwt, "HTTP " + response.status() + (errorText.isEmpty() ? "" : ": " + errorText));
         }
         return token(connection, jwt, response.body());
-    }
-
-    /** Drops any query or fragment on the base URL, which plain concatenation would append the path to. */
-    private static URI tokenUri(final String artifactoryUrl) {
-        final var base = URI.create(artifactoryUrl);
-        return URI.create(base.getScheme() + "://" + base.getRawAuthority()
-                + OidcUrlUtils.normalizeRootUrl(base.getRawPath()) + TOKEN_PATH);
     }
 
     private static String requestBody(final ArtifactoryConnection connection, final String jwt) {

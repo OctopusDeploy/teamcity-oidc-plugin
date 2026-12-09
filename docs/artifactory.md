@@ -33,7 +33,7 @@ In the project that owns the builds, or a parent project, go to **Edit Project �
 | Setting | Default | Description |
 |---|---|---|
 | Display name | — | Label shown in the build feature's connection list. Required. |
-| Artifactory URL | — | Base URL of the JFrog Platform, e.g. `https://artifactory.example.com`. Must be `https://`. Required. |
+| Artifactory URL | — | Base URL of the JFrog Platform, e.g. `https://artifactory.example.com`. Must be `https://`, with no query, fragment, or user name and password. Required. |
 | Provider name | — | Name of the OIDC integration in Artifactory. Required. |
 | Token parameter | `artifactory.token` | Parameter that receives the access token. Masked in build logs. |
 | Username parameter | `artifactory.username` | Parameter that receives the Artifactory username. |

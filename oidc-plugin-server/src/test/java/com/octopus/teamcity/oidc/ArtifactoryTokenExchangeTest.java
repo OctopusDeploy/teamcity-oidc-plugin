@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.net.SocketTimeoutException;
@@ -92,10 +93,10 @@ class ArtifactoryTokenExchangeTest {
     }
 
     @Test
-    void appendsTheTokenPathToTheUrlsPathNotItsQuery() throws Exception {
+    void appendsTheTokenPathToTheUrlsPath() throws Exception {
         respond(200, "{\"access_token\":\"t\",\"username\":\"u\",\"expires_in\":1}");
 
-        exchange.exchange(connection("https://artifactory.example.com/artifactory?x=1"), JWT);
+        exchange.exchange(connection("https://artifactory.example.com/artifactory"), JWT);
 
         final var request = ArgumentCaptor.forClass(HttpUriRequestBase.class);
         verify(client).send(request.capture(), any());
@@ -166,6 +167,15 @@ class ArtifactoryTokenExchangeTest {
     void refusesANonHttpsUrl() throws Exception {
         assertThat(failureMessage(connection("http://artifactory.example.com")))
                 .endsWith(": http://artifactory.example.com must use HTTPS");
+        verify(client, never()).send(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://artifactory.example.com/artifactory?x=1",
+            "https://artifactory.example.com#top", "https://user:secret@artifactory.example.com"})
+    void refusesAUrlWithAQueryFragmentOrUserInfo(final String url) throws Exception {
+        assertThat(failureMessage(connection(url)))
+                .endsWith(": the URL must not include a query, a fragment, or a user name and password");
         verify(client, never()).send(any(), any());
     }
 

@@ -96,6 +96,9 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
         } else if (!OidcUrlUtils.isHttpsUrl(url)) {
             errors.add(new InvalidProperty(ParameterNames.ARTIFACTORY_URL,
                     "Artifactory URL must be an https:// URL, e.g. https://artifactory.example.com."));
+        } else if (OidcUrlUtils.hasQueryFragmentOrUserInfo(url)) {
+            errors.add(new InvalidProperty(ParameterNames.ARTIFACTORY_URL,
+                    "Artifactory URL must not include a query, a fragment, or a user name and password."));
         }
         if (params.getOrDefault(ParameterNames.ARTIFACTORY_PROVIDER_NAME, "").isBlank()) {
             errors.add(new InvalidProperty(ParameterNames.ARTIFACTORY_PROVIDER_NAME,

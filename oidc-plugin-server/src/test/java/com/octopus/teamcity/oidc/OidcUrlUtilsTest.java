@@ -1,10 +1,25 @@
 package com.octopus.teamcity.oidc;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class OidcUrlUtilsTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://a.example.com?x=1", "https://a.example.com?", "https://a.example.com/#top",
+            "https://a.example.com#", "https://user:secret@a.example.com", "https://user@a.example.com/path"})
+    public void hasQueryFragmentOrUserInfoFindsEachPart(final String url) {
+        assertThat(OidcUrlUtils.hasQueryFragmentOrUserInfo(url)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://a.example.com", "https://a.example.com/artifactory", "https://a.example.com:8443/"})
+    public void hasQueryFragmentOrUserInfoAcceptsAPlainBaseUrl(final String url) {
+        assertThat(OidcUrlUtils.hasQueryFragmentOrUserInfo(url)).isFalse();
+    }
 
     @Test
     public void isHttpsUrlReturnsTrueForHttps() {
