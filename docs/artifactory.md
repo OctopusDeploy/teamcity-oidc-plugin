@@ -178,7 +178,7 @@ A failed exchange fails the build before it reaches an agent. The build's proble
 
 - `HTTP 403: no identity mapping found` means Artifactory verified the JWT but no identity mapping matched it. Compare the mapping's claims with the connection's issuer, audience and subject.
 - `<host> resolves to a non-public address` means the TeamCity server resolved the Artifactory host to an address in a refused range; see [Private addresses](how-it-works.md#private-addresses). Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns the check off; use it only for local testing.
-- `The JVM proxy settings route <host> through a proxy` means the TeamCity server's JVM proxy settings cover the Artifactory host. The exchange always connects directly and refuses to run when a proxy is configured for the host. Add the Artifactory host to `http.nonProxyHosts`.
+- `The JVM proxy settings route <host> through a proxy` means the TeamCity server's JVM proxy settings cover the Artifactory host. The exchange never goes through a proxy: the proxy, not the TeamCity server, would resolve the host and choose the address to connect to, and the [private-address check](how-it-works.md#private-addresses) could not stop it reaching an internal address. Add the Artifactory host to `http.nonProxyHosts`; the TeamCity server needs a direct route to Artifactory.
 - `the request timed out` means Artifactory did not answer within 30 seconds.
 
 With either approach:

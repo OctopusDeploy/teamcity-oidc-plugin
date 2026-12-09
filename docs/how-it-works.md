@@ -193,7 +193,7 @@ An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is checked as its IPv4 address.
 
 Test Connection's discovery and exchange requests, and the Artifactory token exchange, connect only to addresses the check allowed. The check is the HTTP client's DNS resolver; a DNS record that changes after the check cannot send a request to a different address. Each request goes only to its URL's host, and redirects are never followed.
 
-These requests never go through a proxy. If the JVM's proxy settings (`https.proxyHost`, `socksProxyHost`, or `java.net.useSystemProxies`) would send a request through one, the request fails and names the host. Add the host to `http.nonProxyHosts` to connect directly.
+These requests never go through a proxy. Through a proxy, the TeamCity server would connect only to the proxy, and the proxy would resolve the host and choose the address; the check could not stop it reaching an address in the ranges above. If the JVM's proxy settings (`https.proxyHost`, `socksProxyHost`, or `java.net.useSystemProxies`) would send a request through one, the request fails and names the host. Add the host to `http.nonProxyHosts` to connect directly.
 
 Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns off the address-range check; the URL must still parse and its host must still resolve. Use it only for local testing.
 
