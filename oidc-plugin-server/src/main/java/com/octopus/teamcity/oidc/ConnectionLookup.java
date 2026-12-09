@@ -64,9 +64,11 @@ public class ConnectionLookup {
     }
 
     /**
-     * Resolves {@code connectionId} from the first of {@code projects} that can, for callers with
-     * no project context. A connection is visible only from its owning project and descendants, so
-     * resolving from the root alone finds only connections the root owns.
+     * Resolves {@code connectionId} for a caller that has the id but not the project the build
+     * feature belongs to, such as {@code BuildFeature.describeParameters}. Tries {@link #resolve}
+     * from each of {@code projects} in turn and returns the first match. A connection is visible
+     * only from its owning project and that project's descendants; resolving from the root project
+     * alone would miss every connection a subproject owns.
      */
     public <C extends IssuingConnection> @NotNull Optional<C> resolveFromAnyProject(
             @NotNull final Collection<SProject> projects,

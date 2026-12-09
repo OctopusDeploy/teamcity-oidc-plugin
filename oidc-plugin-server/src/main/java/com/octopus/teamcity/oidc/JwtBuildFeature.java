@@ -59,7 +59,7 @@ public class JwtBuildFeature extends BuildFeature {
     @NotNull
     private String describeConnection(@NotNull final String connectionId,
                                              @NotNull final java.util.Map<String, String> params) {
-        final var resolved = resolveConnectionFromProjectOrAncestor(connectionId);
+        final var resolved = resolveConnectionFromAnyProject(connectionId);
         final var variableName = TokenVariableNameResolver.resolve(params, resolved);
         if (resolved.isEmpty()) {
             return "connection: <unknown id " + connectionId + ">\nvar: %" + variableName + "%";
@@ -93,7 +93,7 @@ public class JwtBuildFeature extends BuildFeature {
     }
 
     /** {@code describeParameters} has only the params map, with no project to resolve the connection from. */
-    private Optional<OidcConnection> resolveConnectionFromProjectOrAncestor(final String connectionId) {
+    private Optional<OidcConnection> resolveConnectionFromAnyProject(final String connectionId) {
         return oidcConnectionsManager.resolveFromAnyProject(buildServer.getProjectManager().getProjects(), connectionId);
     }
 
