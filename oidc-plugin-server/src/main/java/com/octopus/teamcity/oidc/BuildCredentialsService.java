@@ -60,9 +60,9 @@ public class BuildCredentialsService {
         try {
             return issuing.get();
         } catch (final ExecutionException e) {
-            if (e.getCause() instanceof final RuntimeException runtime) throw runtime;
             if (e.getCause() instanceof final Error error) throw error;
-            throw new IllegalStateException(e.getCause());
+            // issue declares no checked exceptions.
+            throw (RuntimeException) e.getCause();
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("JWT plugin: interrupted while issuing credentials for build " + buildId, e);

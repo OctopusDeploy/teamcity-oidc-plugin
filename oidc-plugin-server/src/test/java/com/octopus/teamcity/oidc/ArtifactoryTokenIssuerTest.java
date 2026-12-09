@@ -1,5 +1,6 @@
 package com.octopus.teamcity.oidc;
 
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jwt.SignedJWT;
 import jetbrains.buildServer.serverSide.SBuild;
 import jetbrains.buildServer.serverSide.SBuildFeatureDescriptor;
@@ -287,5 +288,22 @@ class ArtifactoryTokenIssuerTest {
                 .containsExactlyInAnyOrder("artifactory.token", "artifactory.username");
         assertThat(issuer.parameterNames(Map.of("connection_id", "missing"), null))
                 .containsExactlyInAnyOrder("artifactory.token", "artifactory.username");
+    }
+
+    @Test
+    void failsWithAGenericMessageWhenSigningFails() throws Exception {
+        withFeatures("PROJECT_EXT_9");
+        final var connection = connection("PROJECT_EXT_9");
+        resolves(connection);
+        when(minter.mintForBuild(any(), any(), any(), any(), any()))
+                .thenThrow(new JOSEException("key unavailable"));
+
+        assertThatThrownBy(() -> issuer.issue(build))
+                .hasMessage("JWT plugin: failed to sign token — check the TeamCity server log for details");
+        assertThat(logged).anySatisfy(r -> {
+            assertThat(r.getLevel()).isEqualTo(Level.SEVERE);
+            assertThat(r.getThrown()).hasMessage("key unavailable");
+        });
+        verify(exchange, never()).exchange(any(), any());
     }
 }

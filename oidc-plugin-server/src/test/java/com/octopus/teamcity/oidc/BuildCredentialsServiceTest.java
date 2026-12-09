@@ -14,7 +14,9 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -302,5 +304,52 @@ class BuildCredentialsServiceTest {
         final var buildType = buildTypeWith(feature("B", "type-b", "artifactory.token"));
 
         assertThat(service.firstClash(buildType, Set.of("free.name"), null)).isEmpty();
+    }
+
+    @Test
+    void rethrowsAnErrorFromAHandlerUnwrapped() {
+        final var error = new Error("handler broke");
+        final var handler = new BuildCredentialsHandler() {
+            @Override public @NotNull String featureType() { return "type-a"; }
+            @Override public @NotNull Set<String> parameterNames(@NotNull final Map<String, String> featureParameters,
+                                                                @Nullable final SProject project) {
+                return Set.of();
+            }
+            @Override public @NotNull BuildCredentials issue(@NotNull final SBuild build) { throw error; }
+        };
+
+        assertThatThrownBy(() -> new BuildCredentialsService(List.of(handler)).credentialsFor(build(1, "type-a")))
+                .isSameAs(error);
+    }
+
+    @Test
+    void anInterruptedWaiterFailsAndKeepsItsInterruptFlag() throws Exception {
+        final var handler = new BlockingHandler();
+        final var service = new BuildCredentialsService(List.of(handler));
+        final var build = build(1, "type-a");
+        final var first = CompletableFuture.runAsync(() -> service.credentialsFor(build));
+        try {
+            assertThat(handler.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            final var failure = new AtomicReference<Throwable>();
+            final var stillInterrupted = new AtomicBoolean();
+            final var waiter = new Thread(() -> {
+                Thread.currentThread().interrupt();
+                try {
+                    service.credentialsFor(build);
+                } catch (final Throwable t) {
+                    failure.set(t);
+                }
+                stillInterrupted.set(Thread.currentThread().isInterrupted());
+            });
+
+            waiter.start();
+            waiter.join(5_000);
+
+            assertThat(failure.get()).isInstanceOf(IllegalStateException.class).hasMessageContaining("interrupted");
+            assertThat(stillInterrupted).isTrue();
+        } finally {
+            handler.release.countDown();
+            first.get(5, TimeUnit.SECONDS);
+        }
     }
 }

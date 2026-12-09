@@ -100,4 +100,18 @@ public class OidcConnectionsManagerTest {
         assertThat(manager.resolve(project, "")).isEmpty();
         assertThat(manager.resolve(project, "   ")).isEmpty();
     }
+
+    @Test
+    public void resolveFromAnyProjectUsesTheOidcTypeAndReader() {
+        final var other = mock(SProject.class);
+        final var descriptor = connection(CONNECTION_ID, CONNECTION_PROJECT_ID, "First", Map.of("audience", "api://one"));
+        when(project.getProjectId()).thenReturn(CONNECTION_PROJECT_ID);
+        when(project.getProjectPath()).thenReturn(List.of(project));
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, TYPE)).thenReturn(List.of(descriptor));
+        when(teamcityOAuth.getAvailableConnectionsOfType(other, TYPE)).thenReturn(List.of());
+
+        assertThat(manager.resolveFromAnyProject(List.of(other, project), CONNECTION_ID))
+                .map(c -> c.settings().audience())
+                .contains("api://one");
+    }
 }

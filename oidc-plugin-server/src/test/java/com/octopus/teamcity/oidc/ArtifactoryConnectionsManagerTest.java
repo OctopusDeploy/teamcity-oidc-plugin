@@ -74,4 +74,18 @@ class ArtifactoryConnectionsManagerTest {
                 .map(ArtifactoryConnection::providerName)
                 .contains("teamcityprod");
     }
+
+    @Test
+    void resolvesFromAnyProjectWithTheArtifactoryTypeAndReader() {
+        final var other = mock(SProject.class);
+        final var connection = descriptor("PROJECT_EXT_1");
+        when(project.getProjectId()).thenReturn("project1");
+        when(project.getProjectPath()).thenReturn(List.of(project));
+        when(teamcityOAuth.getAvailableConnectionsOfType(project, TYPE)).thenReturn(List.of(connection));
+        when(teamcityOAuth.getAvailableConnectionsOfType(other, TYPE)).thenReturn(List.of());
+
+        assertThat(manager.resolveFromAnyProject(List.of(other, project), "PROJECT_EXT_1"))
+                .map(ArtifactoryConnection::providerName)
+                .contains("teamcityprod");
+    }
 }

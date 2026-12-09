@@ -160,4 +160,15 @@ class ConnectionLookupTest {
                 .hasValueSatisfying(c -> assertThat(c.settings().audience()).isEqualTo("api://owner"));
         verify(teamcityOAuth, never()).getAvailableConnectionsOfType(sibling, OIDC);
     }
+
+    @Test
+    void resolveFromAnyProjectIsEmptyWhenNoProjectResolvesTheId() {
+        final var root = mock(SProject.class);
+        final var child = mock(SProject.class);
+        when(teamcityOAuth.getAvailableConnectionsOfType(root, OIDC)).thenReturn(List.of());
+        when(teamcityOAuth.getAvailableConnectionsOfType(child, OIDC)).thenReturn(List.of());
+
+        assertThat(lookup.resolveFromAnyProject(List.of(root, child), "conn", OIDC, OidcConnection::fromDescriptor))
+                .isEmpty();
+    }
 }
