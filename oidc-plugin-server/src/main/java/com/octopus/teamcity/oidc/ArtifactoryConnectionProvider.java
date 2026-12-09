@@ -9,7 +9,6 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -64,14 +63,10 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
     }
 
     public @NotNull String describeConnection(@NotNull final Map<String, String> params) {
-        final var url = OidcUrlUtils.normalizeRootUrl(params.getOrDefault(ParameterNames.ARTIFACTORY_URL, "").trim());
-        final var issuance = new HashMap<>(params);
-        if (params.getOrDefault(ParameterNames.AUDIENCE, "").isBlank()) {
-            issuance.put(ParameterNames.AUDIENCE, ArtifactoryConnection.hostOf(url));
-        }
+        final var url = ArtifactoryConnection.artifactoryUrl(params);
         return "url: " + url
                 + "\nprovider: " + params.getOrDefault(ParameterNames.ARTIFACTORY_PROVIDER_NAME, "")
-                + "\n" + IssuanceSettingsForm.describe(issuance)
+                + "\n" + IssuanceSettingsForm.describe(ArtifactoryConnection.issuanceParams(params, url))
                 + "\nvars: %" + tokenVariableName(params) + "%, %" + usernameVariableName(params) + "%";
     }
 

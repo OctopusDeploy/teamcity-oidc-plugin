@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.HashMap;
+import java.util.Map;
 
 /**
  * An Artifactory (OIDC) connection: the settings of the JWT the plugin signs, the Artifactory
@@ -40,16 +41,12 @@ public record ArtifactoryConnection(@NotNull String id,
                                                                 @NotNull final String issuerUrl,
                                                                 final int maxTtlMinutes) {
         final var params = descriptor.getParameters();
-        final var artifactoryUrl = OidcUrlUtils.normalizeRootUrl(params.getOrDefault(ParameterNames.ARTIFACTORY_URL, "").trim());
-        final var issuanceParams = new HashMap<>(params);
-        if (params.getOrDefault(ParameterNames.AUDIENCE, "").isBlank()) {
-            issuanceParams.put(ParameterNames.AUDIENCE, hostOf(artifactoryUrl));
-        }
+        final var artifactoryUrl = artifactoryUrl(params);
         return new ArtifactoryConnection(
                 descriptor.getId(),
                 descriptor.getProjectId(),
                 descriptor.getConnectionDisplayName(),
-                IssuanceSettings.fromBuildFeatureParams(issuanceParams, issuerUrl, maxTtlMinutes),
+                IssuanceSettings.fromBuildFeatureParams(issuanceParams(params, artifactoryUrl), issuerUrl, maxTtlMinutes),
                 artifactoryUrl,
                 params.getOrDefault(ParameterNames.ARTIFACTORY_PROVIDER_NAME, "").trim(),
                 orDefault(params.get(ParameterNames.TOKEN_VARIABLE_NAME), DEFAULT_TOKEN_VARIABLE),
@@ -59,6 +56,21 @@ public record ArtifactoryConnection(@NotNull String id,
     @Override
     public @NotNull ConnectionIdentity identity() {
         return new ConnectionIdentity(id, projectId);
+    }
+
+    /** The stored Artifactory URL, trimmed and without trailing slashes. */
+    static @NotNull String artifactoryUrl(@NotNull final Map<String, String> params) {
+        return OidcUrlUtils.normalizeRootUrl(params.getOrDefault(ParameterNames.ARTIFACTORY_URL, "").trim());
+    }
+
+    /** The stored parameters with a blank audience replaced by the Artifactory URL's host. */
+    static @NotNull Map<String, String> issuanceParams(@NotNull final Map<String, String> params,
+                                                       @NotNull final String artifactoryUrl) {
+        final var issuanceParams = new HashMap<>(params);
+        if (params.getOrDefault(ParameterNames.AUDIENCE, "").isBlank()) {
+            issuanceParams.put(ParameterNames.AUDIENCE, hostOf(artifactoryUrl));
+        }
+        return issuanceParams;
     }
 
     static @NotNull String hostOf(@NotNull final String url) {
