@@ -95,7 +95,7 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
             errors.add(new InvalidProperty("artifactory_url", "Artifactory URL is required."));
         } else if (!OidcUrlUtils.isHttpsUrl(url)) {
             errors.add(new InvalidProperty("artifactory_url",
-                    "Artifactory URL must be an https:// URL, e.g. https://packages.example.com."));
+                    "Artifactory URL must be an https:// URL, e.g. https://artifactory.example.com."));
         }
         if (params.getOrDefault("artifactory_provider_name", "").isBlank()) {
             errors.add(new InvalidProperty("artifactory_provider_name",

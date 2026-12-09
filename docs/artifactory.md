@@ -19,10 +19,10 @@ Your TeamCity server must be reachable from Artifactory at `<issuer>/.well-known
 
 In the JFrog Platform UI, go to **Administration → General Management → Manage Integrations → OpenID Connect → New Integration**.
 
-- **Provider name:** a stable identifier (e.g. `teamcity`). You will enter it as the connection's **Provider name**.
+- **Provider name:** a stable identifier (e.g. `teamcity`).
 - **Provider type:** Generic OpenID Connect
 - **Provider URL:** your TeamCity root URL (e.g. `https://teamcity.example.com`), or the value of **Override issuer URL** if one is configured under Administration → OIDC / JWT. No trailing slash.
-- **Audience:** the host of your Artifactory URL (e.g. `packages.example.com`), which is the connection's default audience. Any other value works if you enter the same value as the connection's **Audience**.
+- **Audience:** the host of your Artifactory URL (e.g. `artifactory.example.com`), which is the connection's default audience. Any other value works if you enter the same value as the connection's **Audience**.
 
 You will add an identity mapping in step 4.
 
@@ -33,16 +33,16 @@ In the project that owns the builds, or a parent project, go to **Edit Project �
 | Setting | Default | Description |
 |---|---|---|
 | Display name | — | Label shown in the build feature's connection list. Required. |
-| Artifactory URL | — | Base URL of the JFrog Platform, e.g. `https://packages.example.com`. Must be `https://`. Required. |
+| Artifactory URL | — | Base URL of the JFrog Platform, e.g. `https://artifactory.example.com`. Must be `https://`. Required. |
 | Provider name | — | Name of the OIDC integration in Artifactory. Required. |
 | Token parameter | `artifactory.token` | Parameter that receives the access token. Masked in build logs. |
 | Username parameter | `artifactory.username` | Parameter that receives the Artifactory username. |
-| Token lifetime (minutes) | `10` | Lifetime of the JWT. The JWT is used once, for the exchange; the access token's expiry is set on the identity mapping. |
+| Token lifetime (minutes) | `10` | Lifetime of the JWT. The JWT is used once, for the exchange; the access token's expiry is set on the identity mapping in Artifactory. |
 | Audience (`aud`) | The Artifactory URL's host | Must match the integration's **Audience**. |
 | Signing algorithm | RS256 | RS256, RS384 or ES256. |
 | Subject scoping | None | Dimensions added to the `sub` claim; see [Restricting access further](#restricting-access-further). |
 
-Parameter names may contain only letters, digits, `.`, `_` and `-`, and the two names must differ.
+The token parameter and username parameter names may contain only letters, digits, `.`, `_` and `-`, and must differ from each other.
 
 ### 3. Add the Artifactory Access Token build feature
 
@@ -61,7 +61,7 @@ Identity mappings restrict which tokens this integration will accept and define 
   ```json
   {
     "iss": "https://teamcity.example.com",
-    "aud": "packages.example.com",
+    "aud": "artifactory.example.com",
     "sub": "project:project7:build_type:bt42"
   }
   ```
@@ -85,7 +85,7 @@ Docker Support resolves the references when it logs in, before the first step. E
 Build steps can use the parameters directly:
 
 ```bash
-echo "%artifactory.token%" | docker login packages.example.com \
+echo "%artifactory.token%" | docker login artifactory.example.com \
   --username "%artifactory.username%" \
   --password-stdin
 ```
@@ -157,7 +157,7 @@ To restrict by branch or trigger type, opt in to those dimensions in the connect
 ```json
 {
   "iss": "https://teamcity.example.com",
-  "aud": "packages.example.com",
+  "aud": "artifactory.example.com",
   "sub": "project:project7:build_type:bt42:branch:refs/heads/main:trigger_type:user"
 }
 ```
@@ -177,8 +177,8 @@ See the [Subject claim](configuration.md#subject-claim) section of the Configura
 A failed exchange fails the build before it reaches an agent. The build's problem names the connection, its Artifactory URL and provider, and the reason:
 
 - `HTTP 403: no identity mapping found` means Artifactory verified the JWT but no identity mapping matched it. Compare the mapping's claims with the connection's issuer, audience and subject.
-- `<host> resolves to a non-public address` means the TeamCity server resolved the Artifactory host to an address in a refused range; see [Private addresses](how-it-works.md#test-connection). Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns the check off; use it only for local testing.
-- `The JVM proxy settings route <host> through a proxy` means the server's proxy settings would send the exchange through a proxy, which it never uses. Add the Artifactory host to `http.nonProxyHosts` to connect directly.
+- `<host> resolves to a non-public address` means the TeamCity server resolved the Artifactory host to an address in a refused range; see [Private addresses](how-it-works.md#private-addresses). Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns the check off; use it only for local testing.
+- `The JVM proxy settings route <host> through a proxy` means the TeamCity server's JVM proxy settings cover the Artifactory host. The exchange always connects directly and refuses to run when a proxy is configured for the host. Add the Artifactory host to `http.nonProxyHosts`.
 - `the request timed out` means Artifactory did not answer within 30 seconds.
 
 With either approach:

@@ -454,7 +454,7 @@ public class BuildFeatureUIIT {
         final var buildTypeId = "UITest_Artifactory";
         tc.createBuildType(buildTypeId, "UI Test Artifactory Build", PROJECT_ID);
         final var connectionId = tc.createArtifactoryConnection(
-                PROJECT_ID, "UI Test Artifactory", "https://packages.example.com", "teamcityprod");
+                PROJECT_ID, "UI Test Artifactory", "https://artifactory.example.com", "teamcityprod");
         tc.post("/httpAuth/app/rest/buildTypes/" + buildTypeId + "/features", """
                 {"type":"artifactory-access-token","properties":{"property":[
                     {"name":"connection_id","value":"%s"}

@@ -69,7 +69,7 @@
             title.text('Artifactory (OIDC)').show();
         }
         $j('#displayName').attr('placeholder', 'e.g. Artifactory production');
-        $j('#artifactory_url').attr('placeholder', 'https://packages.example.com');
+        $j('#artifactory_url').attr('placeholder', 'https://artifactory.example.com');
         $j('#artifactory_provider_name').attr('placeholder', 'e.g. teamcityprod');
         $j('#token_variable_name').attr('placeholder', 'artifactory.token');
         $j('#username_variable_name').attr('placeholder', 'artifactory.username');

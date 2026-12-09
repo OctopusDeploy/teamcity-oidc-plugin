@@ -52,8 +52,8 @@ class EditorSupportTest {
     @Test
     void artifactoryConnectionsForListsTheEditedProjectsConnections() {
         final var connection = new ArtifactoryConnection("conn", "project3", "Artifactory prod",
-                new IssuanceSettings("packages.octopushq.com", 5, "RS256", java.util.Set.of()),
-                "https://packages.octopushq.com", "teamcityprod", "artifactory.token", "artifactory.username");
+                new IssuanceSettings("artifactory.example.com", 5, "RS256", java.util.Set.of()),
+                "https://artifactory.example.com", "teamcityprod", "artifactory.token", "artifactory.username");
         final var buildType = mock(SBuildType.class);
         when(buildType.getProject()).thenReturn(project);
         when(projectManager.findBuildTypeByExternalId("MyBuild")).thenReturn(buildType);

@@ -51,8 +51,8 @@ class ArtifactoryTokenFeatureTest {
 
     private static ArtifactoryConnection connection() {
         return new ArtifactoryConnection(CONNECTION_ID, "_Root", "Artifactory prod",
-                new IssuanceSettings("packages.octopushq.com", 5, "RS256", Set.of()),
-                "https://packages.octopushq.com", "teamcityprod", "artifactory.token", "artifactory.username");
+                new IssuanceSettings("artifactory.example.com", 5, "RS256", Set.of()),
+                "https://artifactory.example.com", "teamcityprod", "artifactory.token", "artifactory.username");
     }
 
     @Test
@@ -62,7 +62,7 @@ class ArtifactoryTokenFeatureTest {
 
         assertThat(feature.describeParameters(Map.of("connection_id", CONNECTION_ID))).isEqualTo(
                 "connection: Artifactory prod (project _Root)\n"
-                        + "url: https://packages.octopushq.com\n"
+                        + "url: https://artifactory.example.com\n"
                         + "provider: teamcityprod\n"
                         + "vars: %artifactory.token%, %artifactory.username%");
     }

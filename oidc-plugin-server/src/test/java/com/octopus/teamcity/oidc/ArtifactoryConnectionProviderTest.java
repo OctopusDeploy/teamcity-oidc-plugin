@@ -34,7 +34,7 @@ class ArtifactoryConnectionProviderTest {
     private static Map<String, String> valid() {
         final var params = new HashMap<String, String>();
         params.put("displayName", "Artifactory prod");
-        params.put("artifactory_url", "https://packages.octopushq.com");
+        params.put("artifactory_url", "https://artifactory.example.com");
         params.put("artifactory_provider_name", "teamcityprod");
         params.put("algorithm", "RS256");
         params.put("ttl_minutes", "5");
@@ -72,7 +72,7 @@ class ArtifactoryConnectionProviderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "http://packages.octopushq.com", "not a url"})
+    @ValueSource(strings = {"", "http://artifactory.example.com", "not a url"})
     void requiresAnHttpsUrl(final String url) {
         final var params = valid();
         params.put("artifactory_url", url);
@@ -130,10 +130,10 @@ class ArtifactoryConnectionProviderTest {
         final var description = provider.describeConnection(valid());
 
         assertThat(description)
-                .contains("url: https://packages.octopushq.com")
+                .contains("url: https://artifactory.example.com")
                 .contains("provider: teamcityprod")
                 .contains("vars: %artifactory.token%, %artifactory.username%")
-                .contains("aud: packages.octopushq.com")
+                .contains("aud: artifactory.example.com")
                 .contains("ttl: 5m")
                 .contains("alg: RS256");
     }

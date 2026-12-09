@@ -47,7 +47,7 @@ class ArtifactoryConnectionsManagerTest {
         lenient().when(descriptor.getProjectId()).thenReturn("project1");
         lenient().when(descriptor.getConnectionDisplayName()).thenReturn("Artifactory " + id);
         lenient().when(descriptor.getParameters()).thenReturn(Map.of(
-                "artifactory_url", "https://packages.octopushq.com",
+                "artifactory_url", "https://artifactory.example.com",
                 "artifactory_provider_name", "teamcityprod"));
         return descriptor;
     }
