@@ -67,7 +67,7 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
         final var result = new LinkedHashMap<String, String>();
         for (final var descriptor : build.getBuildFeaturesOfType(JwtBuildFeature.FEATURE_TYPE)) {
             final var params = descriptor.getParameters();
-            final var connectionId = params.getOrDefault("connection_id", "").trim();
+            final var connectionId = params.getOrDefault(ParameterNames.CONNECTION_ID, "").trim();
             final Optional<OidcConnection> connection = connectionId.isBlank() || build.getBuildType() == null
                     ? Optional.empty()
                     : connectionsManager.resolve(build.getBuildType().getProject(), connectionId);
@@ -101,7 +101,7 @@ public class JwtIssuanceService implements BuildCredentialsHandler {
     private IssuanceSettings applyTtlOverride(final IssuanceSettings connectionSettings,
                                               final Map<String, String> params,
                                               final int maxTtl) {
-        final var raw = params.getOrDefault("ttl_minutes", "").trim();
+        final var raw = params.getOrDefault(ParameterNames.TTL_MINUTES, "").trim();
         if (raw.isBlank()) {
             return connectionSettings;
         }

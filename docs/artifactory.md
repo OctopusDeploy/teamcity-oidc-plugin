@@ -1,15 +1,17 @@
 # JFrog Artifactory Integration
 
-TeamCity can authenticate to JFrog Artifactory using its [OIDC integration](https://docs.jfrog.com/administration/docs/openid-connect-integration). Builds exchange the `jwt.token` for a short-lived Artifactory access token without storing any Artifactory credentials in TeamCity.
+TeamCity can authenticate to JFrog Artifactory using its [OIDC integration](https://docs.jfrog.com/administration/docs/openid-connect-integration). The TeamCity server exchanges a JWT it signs for a short-lived Artifactory access token, without storing any Artifactory credentials in TeamCity.
 
-The flow is:
+The **Artifactory Access Token** build feature does the exchange when the build starts:
 
-1. The OIDC Identity Token build feature mints a JWT in the build.
-2. The build calls Artifactory's token exchange endpoint, passing the JWT.
-3. Artifactory verifies the JWT against TeamCity's JWKS, matches it to an identity mapping, and returns a scoped access token.
-4. The build uses the access token to `docker login` and push.
+1. Before the build is sent to an agent, the TeamCity server signs a JWT with the settings of an **Artifactory (OIDC)** connection.
+2. The server posts the JWT to `<Artifactory URL>/access/api/v1/oidc/token`.
+3. Artifactory verifies the JWT against TeamCity's JWKS, matches it to an identity mapping, and returns a scoped access token and its username.
+4. The server adds the token and username to the build as parameters. The build never receives the JWT.
 
-Your TeamCity server must be reachable from Artifactory at `<issuer>/.well-known/openid-configuration` and `<issuer>/.well-known/jwks.json` — Artifactory fetches the JWKS to verify token signatures.
+The parameters exist before the first step runs, so Docker Support can use them to log in to the registry. A build that exchanges the token in a script instead is described in [Exchanging the token in a script](#exchanging-the-token-in-a-script).
+
+Your TeamCity server must be reachable from Artifactory at `<issuer>/.well-known/openid-configuration` and `<issuer>/.well-known/jwks.json` — Artifactory fetches the JWKS to verify token signatures. Artifactory must be reachable from the TeamCity server, not from the agents.
 
 ## Setup
 
@@ -17,27 +19,38 @@ Your TeamCity server must be reachable from Artifactory at `<issuer>/.well-known
 
 In the JFrog Platform UI, go to **Administration → General Management → Manage Integrations → OpenID Connect → New Integration**.
 
-- **Provider name:** a stable identifier (e.g. `teamcity`). You will reference this in the token exchange call.
+- **Provider name:** a stable identifier (e.g. `teamcity`).
 - **Provider type:** Generic OpenID Connect
 - **Provider URL:** your TeamCity root URL (e.g. `https://teamcity.example.com`), or the value of **Override issuer URL** if one is configured under Administration → OIDC / JWT. No trailing slash.
-- **Audience:** a stable string of your choice (e.g. `jfrog-artifactory`). You will enter the same value in the build feature.
+- **Audience:** the host of your Artifactory URL (e.g. `artifactory.example.com`), which is the connection's default audience. Any other value works if you enter the same value as the connection's **Audience**.
 
-You will add an identity mapping in step 3; the identity mapping references the subject scope provided in the next step.
+You will add an identity mapping in step 4.
 
-### 2. Add the OIDC Identity Token build feature configuration in TeamCity
+### 2. Create an Artifactory (OIDC) connection
 
-In the TeamCity UI, add the OIDC Identity Token build feature to a build configuration.
+In the project that owns the builds, or a parent project, go to **Edit Project → Connections → Add Connection** and choose **Artifactory (OIDC)**.
 
-Configure it with the following values:
+| Setting | Default | Description |
+|---|---|---|
+| Display name | — | Label shown in the build feature's connection list. Required. |
+| Artifactory URL | — | Base URL of the JFrog Platform, e.g. `https://artifactory.example.com`. Must be `https://`, with no query, fragment, or user name and password. Required. |
+| Provider name | — | Name of the OIDC integration in Artifactory. Required. |
+| Token parameter | `artifactory.token` | Parameter that receives the access token. Masked in build logs. |
+| Username parameter | `artifactory.username` | Parameter that receives the Artifactory username. |
+| Token lifetime (minutes) | `10` | Lifetime of the JWT. The JWT is used once, for the exchange; the access token's expiry is set on the identity mapping in Artifactory. |
+| Audience (`aud`) | The Artifactory URL's host | Must match the integration's **Audience**. |
+| Signing algorithm | RS256 | RS256, RS384 or ES256. |
+| Subject scoping | None | Dimensions added to the `sub` claim; see [Restricting access further](#restricting-access-further). |
 
-- **Audience:** the same value you entered for the integration (e.g. `jfrog-artifactory`)
-- **Algorithm:** RS256 (default)
-- **Token lifetime:** 5–10 minutes is plenty of time as this is used once to mint the Artifactory token.
-- **Subject scoping:** leave both off to start, so `sub` is the minimal `project:<id>:build_type:<id>` form. Opt in to `branch` later if you want to restrict to specific branches. See [Restricting access further](#restricting-access-further).
+The token parameter and username parameter names may contain only letters, digits, `.`, `_` and `-`, and must differ from each other.
 
-The configuration will give a `resulting sub claim` value that should be used as the subject value in the identity mapping.
+### 3. Add the Artifactory Access Token build feature
 
-### 3. Add an identity mapping in Artifactory
+In each build configuration or template that needs the token, add the **Artifactory Access Token** build feature and choose the connection. The list shows the Artifactory (OIDC) connections of the build's project and its parents.
+
+A build can have more than one Artifactory Access Token feature if their connections use different parameter names.
+
+### 4. Add an identity mapping in Artifactory
 
 Identity mappings restrict which tokens this integration will accept and define the permissions the resulting access token receives. On the integration you created in the Artifactory UI, click **Add Identity Mapping**.
 
@@ -48,21 +61,40 @@ Identity mappings restrict which tokens this integration will accept and define 
   ```json
   {
     "iss": "https://teamcity.example.com",
-    "aud": "jfrog-artifactory",
+    "aud": "artifactory.example.com",
     "sub": "project:project7:build_type:bt42"
   }
   ```
 
-  Replace `iss` with your actual issuer URL and `sub` with `project:<project_internal_id>:build_type:<build_type_internal_id>` for the build you want to trust. The internal IDs are visible in the build type URL (`.../buildType/bt42`) and are immutable across renames. JFrog supports `*` wildcards in claim values, so `"sub": "project:project7:build_type:*"` trusts any build type in that project.
+  Replace `iss` with your actual issuer URL, `aud` with the connection's audience, and `sub` with `project:<project_internal_id>:build_type:<build_type_internal_id>` for the build you want to trust. The internal IDs are visible in the build type URL (`.../buildType/bt42`) and are immutable across renames. JFrog supports `*` wildcards in claim values, so `"sub": "project:project7:build_type:*"` trusts any build type in that project.
 
 - **Token scope:** `applied-permissions/groups` is the recommended scope — select a group that has push rights to the target Docker repository. Avoid `applied-permissions/admin`.
 - **Token expiry:** match your typical build duration (e.g. `1800` seconds).
 
 Add one identity mapping per build type that needs access, or a single mapping with a wildcard `sub` if a whole project should share permissions.
 
-## Using the token in build steps
+## Logging in to Docker with the token
 
-Exchange the JWT for an Artifactory access token, then use it with `docker login`:
+A Docker Registry connection's username and password fields can reference the feature's parameters. Set them to:
+
+- **Username:** `%artifactory.username%`
+- **Password:** `%artifactory.token%`
+
+Docker Support resolves the references when it logs in, before the first step. Every build that logs in through the connection then needs the Artifactory Access Token feature; a build without it has no value for the parameters and its login fails.
+
+Build steps can use the parameters directly:
+
+```bash
+echo "%artifactory.token%" | docker login artifactory.example.com \
+  --username "%artifactory.username%" \
+  --password-stdin
+```
+
+## Exchanging the token in a script
+
+Use this approach for builds that exchange the token in a build step rather than with the Artifactory Access Token feature. A step runs after Docker Support's registry login, so a token exchanged in a step cannot serve a Docker Registry connection.
+
+Add the OIDC Identity Token build feature to the build configuration, with the same audience as the integration. Exchange the JWT for an Artifactory access token, then use the access token with `docker login`:
 
 ```bash
 #!/usr/bin/env bash
@@ -120,12 +152,12 @@ jf docker push "${DOCKER_REGISTRY}/${DOCKER_REPO}/${IMAGE}" --build-name=myapp -
 
 ## Restricting access further
 
-To restrict by branch or trigger type, opt in to those dimensions in the build feature's **Subject scoping** configuration. The plugin will then append them to the `sub` claim, which lets you match them in the identity mapping. For example, to restrict pushes to builds of `main` triggered by a real user (with both `branch` and `trigger_type` enabled):
+To restrict by branch or trigger type, opt in to those dimensions in the connection's (or the OIDC Identity Token build feature's) **Subject scoping** configuration. The plugin will then append them to the `sub` claim, which lets you match them in the identity mapping. For example, to restrict pushes to builds of `main` triggered by a real user (with both `branch` and `trigger_type` enabled):
 
 ```json
 {
   "iss": "https://teamcity.example.com",
-  "aud": "jfrog-artifactory",
+  "aud": "artifactory.example.com",
   "sub": "project:project7:build_type:bt42:branch:refs/heads/main:trigger_type:user"
 }
 ```
@@ -142,14 +174,23 @@ See the [Subject claim](configuration.md#subject-claim) section of the Configura
 
 ## Troubleshooting
 
+A failed exchange fails the build before it reaches an agent. The build's problem names the connection, its Artifactory URL and provider, and the reason:
+
+- `HTTP 403: no identity mapping found` means Artifactory verified the JWT but no identity mapping matched it. Compare the mapping's claims with the connection's issuer, audience and subject.
+- `<host> resolves to a non-public address` means the TeamCity server resolved the Artifactory host to an address in a refused range; see [Private addresses](how-it-works.md#private-addresses). Setting the JVM system property `teamcity.oidc.allowPrivateExchangeUrls=true` turns the check off; use it only for local testing.
+- `The JVM proxy settings route <host> through a proxy` means the TeamCity server's JVM proxy settings cover the Artifactory host. The exchange never goes through a proxy: the proxy, not the TeamCity server, would resolve the host and choose the address to connect to, and the [private-address check](how-it-works.md#private-addresses) could not stop it reaching an internal address. Add the Artifactory host to `http.nonProxyHosts`; the TeamCity server needs a direct route to Artifactory.
+- `the request timed out` means Artifactory did not answer within 30 seconds.
+
+With either approach:
+
 - `curl -fsS https://teamcity.example.com/.well-known/openid-configuration` should return JSON from a host that can reach Artifactory. If JFrog cannot fetch this or the JWKS, the token exchange fails with a signature-verification error.
 - `invalid subject token issuer` from the exchange endpoint means the `iss` claim in the JWT does not match the **Provider URL** on the integration. Check for trailing slashes and `http` vs `https` mismatches.
-- `no identity mapping found` means the JWT verified but no mapping matched. Decode the token at jwt.io and compare every claim against the mapping JSON; the comparison is exact apart from `*` wildcards.
+- When a script's exchange returns `no identity mapping found`, decode the JWT at jwt.io and compare every claim against the mapping JSON; the comparison is exact apart from `*` wildcards.
 - If `docker push` returns `unauthorized` despite a successful login, check the group selected on the identity mapping — it must have **Deploy/Cache** permission on the target Docker repository.
 
 ### "Try Exchange" does not work with Artifactory
 
-The build feature editor's **Try Exchange** button targets [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)-conforming OIDC token endpoints. It will fail against Artifactory for two separate reasons:
+The OIDC Identity Token build feature editor's **Try Exchange** button targets [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)-conforming OIDC token endpoints. It will fail against Artifactory for two separate reasons:
 
 1. **The button discovers before it exchanges.** It only asks for a base "Service URL" and then probes `<serviceUrl>/.well-known/openid-configuration` to locate the token endpoint. Artifactory is an OIDC consumer, not an issuer, so it doesn't publish a discovery document — the probe 404s and the exchange step is never reached.
 2. **The request shape differs from RFC 8693.** Even if discovery were skipped, the exchange call itself would still fail:
@@ -160,4 +201,4 @@ The build feature editor's **Try Exchange** button targets [RFC 8693](https://da
    | `subject_token_type` | `urn:ietf:params:oauth:token-type:jwt`                                                                           | `urn:ietf:params:oauth:token-type:id_token`                        |
    | Provider selection   | Single token endpoint per issuer                                                                                 | Requires a `provider_name` field naming the configured integration |
 
-Verify the integration with a real build step using the `curl` example above instead.
+To verify the integration, run a build with the [Artifactory Access Token build feature](#3-add-the-artifactory-access-token-build-feature). The build reaches an agent only if the exchange succeeds; a failed exchange fails the build at start, and the build problem gives the reason. For builds that exchange the token in a script, run the [`curl` example](#exchanging-the-token-in-a-script) in a build step.

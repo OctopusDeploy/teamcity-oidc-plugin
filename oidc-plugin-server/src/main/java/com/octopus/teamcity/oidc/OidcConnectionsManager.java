@@ -4,6 +4,7 @@ import jetbrains.buildServer.serverSide.SProject;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,5 +26,12 @@ public class OidcConnectionsManager {
     public @NotNull Optional<OidcConnection> resolve(@NotNull final SProject project,
                                                      @Nullable final String connectionId) {
         return lookup.resolve(project, connectionId, OidcConnectionProvider.TYPE, OidcConnection::fromDescriptor);
+    }
+
+    /** Resolves a connection when there is no project context; see {@link ConnectionLookup#resolveFromAnyProject}. */
+    public @NotNull Optional<OidcConnection> resolveFromAnyProject(@NotNull final Collection<SProject> projects,
+                                                                   @NotNull final String connectionId) {
+        return lookup.resolveFromAnyProject(projects, connectionId, OidcConnectionProvider.TYPE,
+                OidcConnection::fromDescriptor);
     }
 }

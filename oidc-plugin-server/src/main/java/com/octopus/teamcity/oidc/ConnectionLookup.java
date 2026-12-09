@@ -6,6 +6,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -58,6 +59,25 @@ public class ConnectionLookup {
                             settingsManager.load().maxTokenLifetimeMinutes()));
                 }
             }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Resolves {@code connectionId} for a caller that has the id but not the project the build
+     * feature belongs to, such as {@code BuildFeature.describeParameters}. Tries {@link #resolve}
+     * from each of {@code projects} in turn and returns the first match. A connection is visible
+     * only from its owning project and that project's descendants; resolving from the root project
+     * alone would miss every connection a subproject owns.
+     */
+    public <C extends IssuingConnection> @NotNull Optional<C> resolveFromAnyProject(
+            @NotNull final Collection<SProject> projects,
+            @NotNull final String connectionId,
+            @NotNull final String providerType,
+            @NotNull final ConnectionReader<C> reader) {
+        for (final var project : projects) {
+            final var resolved = resolve(project, connectionId, providerType, reader);
+            if (resolved.isPresent()) return resolved;
         }
         return Optional.empty();
     }

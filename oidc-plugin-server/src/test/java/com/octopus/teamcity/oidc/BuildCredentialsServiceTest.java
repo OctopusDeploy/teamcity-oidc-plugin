@@ -11,6 +11,12 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -50,6 +56,33 @@ class BuildCredentialsServiceTest {
                 throw failure;
             }
             return credentials;
+        }
+    }
+
+    /** A handler whose issue for build 1 waits for {@link #release}, as a slow exchange does. */
+    private static final class BlockingHandler implements BuildCredentialsHandler {
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger issued = new AtomicInteger();
+
+        @Override public @NotNull String featureType() { return "type-a"; }
+
+        @Override public @NotNull Set<String> parameterNames(@NotNull final Map<String, String> featureParameters,
+                                                            @Nullable final SProject project) {
+            return Set.of();
+        }
+
+        @Override public @NotNull BuildCredentials issue(@NotNull final SBuild build) {
+            issued.incrementAndGet();
+            if (build.getBuildId() == 1) {
+                entered.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return new BuildCredentials(Map.of("jwt.token", "t" + build.getBuildId()), Map.of());
         }
     }
 
@@ -110,16 +143,79 @@ class BuildCredentialsServiceTest {
         assertThat(a.issued).isEqualTo(2);
     }
 
+    // Build ids 1 and 17 share a bin in a default-sized ConcurrentHashMap.
     @Test
-    void doesNotCacheAFailedIssue() {
+    void anIssueInProgressDoesNotBlockAnotherBuild() throws Exception {
+        final var handler = new BlockingHandler();
+        final var service = new BuildCredentialsService(List.of(handler));
+        final var slow = CompletableFuture.runAsync(() -> service.credentialsFor(build(1, "type-a")));
+        try {
+            assertThat(handler.entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            final var other = CompletableFuture.supplyAsync(() -> service.credentialsFor(build(17, "type-a")));
+
+            assertThat(other.get(2, TimeUnit.SECONDS).secrets()).containsEntry("jwt.token", "t17");
+        } finally {
+            handler.release.countDown();
+            slow.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void evictDoesNotWaitForAnIssueInProgress() throws Exception {
+        final var handler = new BlockingHandler();
+        final var service = new BuildCredentialsService(List.of(handler));
+        final var slow = CompletableFuture.runAsync(() -> service.credentialsFor(build(1, "type-a")));
+        try {
+            assertThat(handler.entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            CompletableFuture.runAsync(() -> service.evict(1)).get(2, TimeUnit.SECONDS);
+        } finally {
+            handler.release.countDown();
+            slow.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void concurrentCallersForOneBuildShareOneIssue() throws Exception {
+        final var handler = new BlockingHandler();
+        final var service = new BuildCredentialsService(List.of(handler));
+        final var build = build(1, "type-a");
+        final var first = CompletableFuture.supplyAsync(() -> service.credentialsFor(build));
+        assertThat(handler.entered.await(5, TimeUnit.SECONDS)).isTrue();
+        final var second = CompletableFuture.supplyAsync(() -> service.credentialsFor(build));
+
+        handler.release.countDown();
+
+        assertThat(second.get(5, TimeUnit.SECONDS)).isSameAs(first.get(5, TimeUnit.SECONDS));
+        assertThat(handler.issued.get()).isEqualTo(1);
+    }
+
+    // TeamCity ignores a passwords provider that throws. A retry that then succeeded would give the
+    // build credentials the masking set never saw.
+    @Test
+    void aFailedIssueFailsEveryLaterCallForTheBuild() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
         a.nextFailure = new IllegalStateException("transient");
         final var service = new BuildCredentialsService(List.of(a));
         final var build = build(1, "type-a");
 
         assertThatThrownBy(() -> service.credentialsFor(build)).hasMessage("transient");
+        assertThatThrownBy(() -> service.credentialsFor(build)).hasMessage("transient");
+        assertThat(a.issued).isEqualTo(1);
+    }
+
+    @Test
+    void evictAllowsAFailedBuildToIssueAgain() {
+        final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
+        a.nextFailure = new IllegalStateException("transient");
+        final var service = new BuildCredentialsService(List.of(a));
+        final var build = build(1, "type-a");
+        assertThatThrownBy(() -> service.credentialsFor(build)).hasMessage("transient");
+
+        service.evict(1);
+
         assertThat(service.credentialsFor(build).secrets()).containsExactly(Map.entry("jwt.token", "t"));
-        assertThat(a.issued).isEqualTo(2);
     }
 
     @Test
@@ -208,5 +304,52 @@ class BuildCredentialsServiceTest {
         final var buildType = buildTypeWith(feature("B", "type-b", "artifactory.token"));
 
         assertThat(service.firstClash(buildType, Set.of("free.name"), null)).isEmpty();
+    }
+
+    @Test
+    void rethrowsAnErrorFromAHandlerUnwrapped() {
+        final var error = new Error("handler broke");
+        final var handler = new BuildCredentialsHandler() {
+            @Override public @NotNull String featureType() { return "type-a"; }
+            @Override public @NotNull Set<String> parameterNames(@NotNull final Map<String, String> featureParameters,
+                                                                @Nullable final SProject project) {
+                return Set.of();
+            }
+            @Override public @NotNull BuildCredentials issue(@NotNull final SBuild build) { throw error; }
+        };
+
+        assertThatThrownBy(() -> new BuildCredentialsService(List.of(handler)).credentialsFor(build(1, "type-a")))
+                .isSameAs(error);
+    }
+
+    @Test
+    void anInterruptedWaiterFailsAndKeepsItsInterruptFlag() throws Exception {
+        final var handler = new BlockingHandler();
+        final var service = new BuildCredentialsService(List.of(handler));
+        final var build = build(1, "type-a");
+        final var first = CompletableFuture.runAsync(() -> service.credentialsFor(build));
+        try {
+            assertThat(handler.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            final var failure = new AtomicReference<Throwable>();
+            final var stillInterrupted = new AtomicBoolean();
+            final var waiter = new Thread(() -> {
+                Thread.currentThread().interrupt();
+                try {
+                    service.credentialsFor(build);
+                } catch (final Throwable t) {
+                    failure.set(t);
+                }
+                stillInterrupted.set(Thread.currentThread().isInterrupted());
+            });
+
+            waiter.start();
+            waiter.join(5_000);
+
+            assertThat(failure.get()).isInstanceOf(IllegalStateException.class).hasMessageContaining("interrupted");
+            assertThat(stillInterrupted).isTrue();
+        } finally {
+            handler.release.countDown();
+            first.get(5, TimeUnit.SECONDS);
+        }
     }
 }

@@ -183,7 +183,13 @@ final class SharedStack {
     private static final GenericContainer<?> CADDY = new GenericContainer<>(CADDY_IMAGE)
             .withNetwork(NETWORK)
             .withNetworkAliases(CADDY_ALIAS, TC_ALT_ALIAS, OCTOPUS_CADDY_ALIAS)
-            .withExposedPorts(443, 8443)
+            // Each port terminates TLS with the test certificate; see the Caddyfile.
+            //   443  -> TeamCity (teamcity:8111)
+            //   8443 -> Octopus (octopus:8080)
+            //   9443 -> fake Artifactory token endpoint that issues a token
+            //   9444 -> fake Artifactory token endpoint that rejects every JWT with a 403
+            //   9445 -> fake Artifactory whose first exchange fails (flaky-artifactory:8080)
+            .withExposedPorts(443, 8443, 9443, 9444, 9445)
             .withCopyFileToContainer(
                     MountableFile.forClasspathResource("Caddyfile"),
                     "/etc/caddy/Caddyfile")
@@ -195,6 +201,19 @@ final class SharedStack {
                     "/etc/caddy/tls/server.key")
             .withCreateContainerCmdModifier(cmd -> cmd.withName(CONTAINER_PREFIX + "-caddy"))
             .waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(1)));
+
+    // The agent image is reused for its python3, so the stack needs no extra image.
+    private static final GenericContainer<?> FLAKY_ARTIFACTORY = new GenericContainer<>(AGENT_IMAGE)
+            .withNetwork(NETWORK)
+            .withNetworkAliases("flaky-artifactory")
+            .withExposedPorts(8080)
+            .withCopyFileToContainer(
+                    MountableFile.forClasspathResource("flaky-artifactory.py"),
+                    "/flaky-artifactory.py")
+            .withCreateContainerCmdModifier(cmd -> cmd
+                    .withName(CONTAINER_PREFIX + "-flaky-artifactory")
+                    .withEntrypoint("python3", "/flaky-artifactory.py"))
+            .waitingFor(Wait.forHttp("/exchanges").forStatusCode(200).withStartupTimeout(Duration.ofMinutes(1)));
 
     private static final GenericContainer<?> AGENT = new GenericContainer<>(AGENT_IMAGE)
             .withNetwork(NETWORK)
@@ -220,6 +239,7 @@ final class SharedStack {
             MSSQL.start();
             OCTOPUS.start();
             TEAMCITY.start();
+            FLAKY_ARTIFACTORY.start();
             CADDY.start();
             AGENT.start();
 
@@ -304,6 +324,12 @@ final class SharedStack {
     static GenericContainer<?> caddy() {
         ensureStarted();
         return CADDY;
+    }
+
+    /** Host-reachable {@code http://host:port} for the flaky fake Artifactory's own HTTP port. */
+    static String flakyArtifactoryBase() {
+        ensureStarted();
+        return "http://" + FLAKY_ARTIFACTORY.getHost() + ":" + FLAKY_ARTIFACTORY.getMappedPort(8080);
     }
 
     static GenericContainer<?> agent() {

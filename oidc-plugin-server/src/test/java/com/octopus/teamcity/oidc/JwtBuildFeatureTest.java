@@ -51,7 +51,8 @@ public class JwtBuildFeatureTest {
         lenient().when(buildServer.getProjectManager()).thenReturn(projectManager);
         lenient().when(projectManager.getRootProject()).thenReturn(rootProject);
         lenient().when(projectManager.getProjects()).thenReturn(List.of(rootProject));
-        new EditorSupport(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir), oidcConnectionsManager);
+        EditorSupport.initialize(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),
+                oidcConnectionsManager, mock(ArtifactoryConnectionsManager.class));
         feature = new JwtBuildFeature(pluginDescriptor, buildServer,
                 providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),
                 oidcConnectionsManager, credentialsServiceWith(oidcConnectionsManager));
@@ -279,7 +280,7 @@ public class JwtBuildFeatureTest {
 
     @Test
     public void describeParametersShowsConnectionDisplayNameAudienceAndSubject() {
-        when(oidcConnectionsManager.resolve(rootProject, CONNECTION_ID))
+        when(oidcConnectionsManager.resolveFromAnyProject(List.of(rootProject), CONNECTION_ID))
                 .thenReturn(java.util.Optional.of(new OidcConnection(CONNECTION_ID, CONNECTION_PROJECT_ID, "Octopus production",
                         new IssuanceSettings("api://from-conn", 15, "ES256", java.util.Set.of("branch")), "jwt.token")));
 
@@ -293,7 +294,7 @@ public class JwtBuildFeatureTest {
 
     @Test
     public void describeParametersShowsResolvedConnectionPrefix() {
-        when(oidcConnectionsManager.resolve(rootProject, CONNECTION_ID))
+        when(oidcConnectionsManager.resolveFromAnyProject(List.of(rootProject), CONNECTION_ID))
                 .thenReturn(java.util.Optional.of(new OidcConnection(CONNECTION_ID, CONNECTION_PROJECT_ID, "Octopus production",
                         new IssuanceSettings("api://from-conn", 15, "ES256", java.util.Set.of("connection")), "jwt.token")));
 

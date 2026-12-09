@@ -28,10 +28,10 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class JwtMinterTest {
 
-    private static final String ISSUER = "https://oidc.build.octopushq.com";
+    private static final String ISSUER = "https://teamcity.example.com";
     private static final Instant ISSUED_AT = Instant.parse("2026-12-01T00:00:00Z");
     private static final IssuanceSettings SETTINGS =
-            new IssuanceSettings("packages.octopushq.com", 10, "RS256", Set.of());
+            new IssuanceSettings("artifactory.example.com", 10, "RS256", Set.of());
 
     @Mock ServerPaths serverPaths;
     @TempDir File tempDir;
@@ -58,7 +58,7 @@ class JwtMinterTest {
 
         assertThat(claims.getSubject()).isEqualTo("project:project7:build_type:bt42");
         assertThat(claims.getJWTID()).isEqualTo("123-abc");
-        assertThat(claims.getAudience()).isEqualTo(List.of("packages.octopushq.com"));
+        assertThat(claims.getAudience()).isEqualTo(List.of("artifactory.example.com"));
         assertThat(claims.getIssuer()).isEqualTo(ISSUER);
         assertThat(claims.getIssueTime()).isEqualTo(Date.from(ISSUED_AT));
         assertThat(claims.getNotBeforeTime()).isEqualTo(Date.from(ISSUED_AT));
@@ -89,7 +89,7 @@ class JwtMinterTest {
 
     @Test
     void signsWithTheSettingsAlgorithm() throws Exception {
-        final var es256 = new IssuanceSettings("packages.octopushq.com", 10, "ES256", Set.of());
+        final var es256 = new IssuanceSettings("artifactory.example.com", 10, "ES256", Set.of());
 
         final var jwt = minter.mint(es256, ISSUER, context(BUILD, ""), ISSUED_AT);
 
@@ -111,7 +111,7 @@ class JwtMinterTest {
         when(branch.getName()).thenReturn("refs/heads/main");
         when(build.getTriggeredBy()).thenReturn(triggeredBy);
         when(triggeredBy.getUser()).thenReturn(mock(SUser.class));
-        final var settings = new IssuanceSettings("packages.octopushq.com", 10, "RS256", Set.of("connection"));
+        final var settings = new IssuanceSettings("artifactory.example.com", 10, "RS256", Set.of("connection"));
 
         final var claims = minter.mintForBuild(build, settings, ISSUER,
                 Optional.of(new ConnectionIdentity("PROJECT_EXT_9", "project1")), ISSUED_AT).getJWTClaimsSet();

@@ -76,9 +76,9 @@ public class OidcConnectionProvider extends OAuthProvider {
 
     private Collection<InvalidProperty> validate(final Map<String, String> params) {
         final Collection<InvalidProperty> errors = new ArrayList<>();
-        final var displayName = params.getOrDefault("displayName", "");
+        final var displayName = params.getOrDefault(ParameterNames.DISPLAY_NAME, "");
         if (displayName.isBlank()) {
-            errors.add(new InvalidProperty("displayName", "Display name is required."));
+            errors.add(new InvalidProperty(ParameterNames.DISPLAY_NAME, "Display name is required."));
         }
         errors.addAll(IssuanceSettingsForm.validate(params, oidcSettingsManager.load().maxTokenLifetimeMinutes()));
         return errors;

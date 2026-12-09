@@ -28,38 +28,38 @@ final class IssuanceSettingsForm {
 
     static @NotNull Map<String, String> defaultProperties() {
         final var defaults = new LinkedHashMap<String, String>();
-        defaults.put("algorithm", DEFAULT_ALGORITHM);
-        defaults.put("ttl_minutes", DEFAULT_TTL_MINUTES);
+        defaults.put(ParameterNames.ALGORITHM, DEFAULT_ALGORITHM);
+        defaults.put(ParameterNames.TTL_MINUTES, DEFAULT_TTL_MINUTES);
         return defaults;
     }
 
     static @NotNull Collection<InvalidProperty> validate(@NotNull final Map<String, String> params,
                                                          final int maxTtlMinutes) {
         final Collection<InvalidProperty> errors = new ArrayList<>();
-        final var algorithm = params.getOrDefault("algorithm", DEFAULT_ALGORITHM);
+        final var algorithm = params.getOrDefault(ParameterNames.ALGORITHM, DEFAULT_ALGORITHM);
         if (!ALLOWED_ALGORITHMS.contains(algorithm)) {
-            errors.add(new InvalidProperty("algorithm",
+            errors.add(new InvalidProperty(ParameterNames.ALGORITHM,
                     "Signing algorithm must be one of: " + String.join(", ", ALLOWED_ALGORITHMS)));
         }
-        final var ttlRaw = params.getOrDefault("ttl_minutes", DEFAULT_TTL_MINUTES);
+        final var ttlRaw = params.getOrDefault(ParameterNames.TTL_MINUTES, DEFAULT_TTL_MINUTES);
         try {
             final var ttl = Integer.parseInt(ttlRaw);
             if (ttl < OidcSettings.MIN_TOKEN_LIFETIME_MINUTES || ttl > maxTtlMinutes) {
-                errors.add(new InvalidProperty("ttl_minutes",
+                errors.add(new InvalidProperty(ParameterNames.TTL_MINUTES,
                         "Token lifetime must be between " + OidcSettings.MIN_TOKEN_LIFETIME_MINUTES
                                 + " and " + maxTtlMinutes + " minutes."));
             }
         } catch (final NumberFormatException e) {
-            errors.add(new InvalidProperty("ttl_minutes", "Token lifetime must be a valid integer."));
+            errors.add(new InvalidProperty(ParameterNames.TTL_MINUTES, "Token lifetime must be a valid integer."));
         }
-        final var subjectDimensions = params.getOrDefault("subject_dimensions", "");
+        final var subjectDimensions = params.getOrDefault(ParameterNames.SUBJECT_DIMENSIONS, "");
         if (!subjectDimensions.isBlank()) {
             final var unknown = Arrays.stream(subjectDimensions.split("\\s*,\\s*"))
                     .filter(s -> !s.isBlank())
                     .filter(s -> !SubjectComposer.ALLOWED_ON_CONNECTIONS.contains(s))
                     .collect(Collectors.toCollection(LinkedHashSet::new));
             if (!unknown.isEmpty()) {
-                errors.add(new InvalidProperty("subject_dimensions",
+                errors.add(new InvalidProperty(ParameterNames.SUBJECT_DIMENSIONS,
                         "Unknown subject dimension(s): " + String.join(", ", unknown)
                                 + ". Allowed: " + String.join(", ", SubjectComposer.ALLOWED_ON_CONNECTIONS)));
             }
@@ -68,10 +68,10 @@ final class IssuanceSettingsForm {
     }
 
     static @NotNull String describe(@NotNull final Map<String, String> params) {
-        final var audience = params.getOrDefault("audience", "");
-        return "sub: " + SubjectComposer.template(params.get("subject_dimensions"))
+        final var audience = params.getOrDefault(ParameterNames.AUDIENCE, "");
+        return "sub: " + SubjectComposer.template(params.get(ParameterNames.SUBJECT_DIMENSIONS))
                 + "\naud: " + (audience.isBlank() ? "(issuer URL)" : audience)
-                + "\nttl: " + params.getOrDefault("ttl_minutes", DEFAULT_TTL_MINUTES) + "m"
-                + "\nalg: " + params.getOrDefault("algorithm", DEFAULT_ALGORITHM);
+                + "\nttl: " + params.getOrDefault(ParameterNames.TTL_MINUTES, DEFAULT_TTL_MINUTES) + "m"
+                + "\nalg: " + params.getOrDefault(ParameterNames.ALGORITHM, DEFAULT_ALGORITHM);
     }
 }

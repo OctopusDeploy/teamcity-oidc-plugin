@@ -7,3 +7,33 @@
     tls /etc/caddy/tls/server.crt /etc/caddy/tls/server.key
     reverse_proxy octopus:8080
 }
+
+# Fake Artifactory OIDC token endpoint that issues a token.
+:9443 {
+    tls /etc/caddy/tls/server.crt /etc/caddy/tls/server.key
+    @token {
+        method POST
+        path /access/api/v1/oidc/token
+    }
+    header @token Content-Type application/json
+    respond @token `{"access_token":"fake-artifactory-token","username":"teamcityprod/teamcity-legacy","expires_in":14400,"token_type":"Bearer","issued_token_type":"urn:ietf:params:oauth:token-type:access_token"}` 200
+    respond 404
+}
+
+# Fake Artifactory OIDC token endpoint whose identity mappings match nothing.
+:9444 {
+    tls /etc/caddy/tls/server.crt /etc/caddy/tls/server.key
+    @token {
+        method POST
+        path /access/api/v1/oidc/token
+    }
+    header @token Content-Type application/json
+    respond @token `{"errors":[{"code":"FORBIDDEN","message":"no identity mapping found"}]}` 403
+    respond 404
+}
+
+# Fake Artifactory OIDC token endpoint whose first exchange fails; see flaky-artifactory.py.
+:9445 {
+    tls /etc/caddy/tls/server.crt /etc/caddy/tls/server.key
+    reverse_proxy flaky-artifactory:8080
+}

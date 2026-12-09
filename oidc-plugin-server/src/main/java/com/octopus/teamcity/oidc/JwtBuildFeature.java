@@ -49,7 +49,7 @@ public class JwtBuildFeature extends BuildFeature {
     @NotNull
     @Override
     public String describeParameters(@NotNull final java.util.Map<String, String> params) {
-        final var connectionId = params.getOrDefault("connection_id", "").trim();
+        final var connectionId = params.getOrDefault(ParameterNames.CONNECTION_ID, "").trim();
         if (!connectionId.isEmpty()) {
             return describeConnection(connectionId, params);
         }
@@ -59,7 +59,7 @@ public class JwtBuildFeature extends BuildFeature {
     @NotNull
     private String describeConnection(@NotNull final String connectionId,
                                              @NotNull final java.util.Map<String, String> params) {
-        final var resolved = resolveConnectionFromProjectOrAncestor(connectionId);
+        final var resolved = resolveConnectionFromAnyProject(connectionId);
         final var variableName = TokenVariableNameResolver.resolve(params, resolved);
         if (resolved.isEmpty()) {
             return "connection: <unknown id " + connectionId + ">\nvar: %" + variableName + "%";
@@ -77,13 +77,13 @@ public class JwtBuildFeature extends BuildFeature {
 
     @NotNull
     private static String describeInline(@NotNull final java.util.Map<String, String> params) {
-        final var audience = params.get("audience");
+        final var audience = params.get(ParameterNames.AUDIENCE);
         final var variableName = TokenVariableNameResolver.resolve(params, Optional.empty());
         // Show the sub claim's template form — concrete project/build_type IDs and the
         // branch/trigger values aren't available here (no build context), but the template
         // matches what the consumer (e.g. Octopus) will see and helps admins differentiate
         // features with different subject scoping.
-        final var sb = new StringBuilder("sub: ").append(SubjectComposer.template(params.get("subject_dimensions")));
+        final var sb = new StringBuilder("sub: ").append(SubjectComposer.template(params.get(ParameterNames.SUBJECT_DIMENSIONS)));
         if (audience != null && !audience.isBlank()) {
             sb.append("\naud: ").append(audience);
         }
@@ -92,20 +92,9 @@ public class JwtBuildFeature extends BuildFeature {
         return sb.toString();
     }
 
-    /**
-     * {@code describeParameters} has only the params map — no build/project context — so the
-     * connection cannot be resolved against a known project. Connections are inherited
-     * downward, and TC's {@code findConnectionById} walks upward (project + ancestors), so a
-     * connection is only visible from its owning project or a descendant. Hence this scans
-     * every project and returns the first that can resolve the id. (Resolving against root
-     * alone would only find connections defined directly at root.)
-     */
-    private Optional<OidcConnection> resolveConnectionFromProjectOrAncestor(final String connectionId) {
-        for (final var project : buildServer.getProjectManager().getProjects()) {
-            final var resolved = oidcConnectionsManager.resolve(project, connectionId);
-            if (resolved.isPresent()) return resolved;
-        }
-        return Optional.empty();
+    /** {@code describeParameters} has only the params map, with no project to resolve the connection from. */
+    private Optional<OidcConnection> resolveConnectionFromAnyProject(final String connectionId) {
+        return oidcConnectionsManager.resolveFromAnyProject(buildServer.getProjectManager().getProjects(), connectionId);
     }
 
     @Nullable
@@ -160,9 +149,9 @@ public class JwtBuildFeature extends BuildFeature {
         // Connection-exists stays build-config-only: a template's own project may not
         // resolve a connection that only its consuming build types can.
         final var connection = oidcConnectionsManager.resolve(buildTypeOrTemplate.getProject(),
-                params.getOrDefault("connection_id", "").trim());
+                params.getOrDefault(ParameterNames.CONNECTION_ID, "").trim());
         if (buildType != null && connection.isEmpty()) {
-            errors.add(new InvalidProperty("connection_id",
+            errors.add(new InvalidProperty(ParameterNames.CONNECTION_ID,
                     "Selected connection no longer exists in this project. "
                             + "Pick another connection or clear the field to configure inline settings."));
         }
@@ -170,7 +159,7 @@ public class JwtBuildFeature extends BuildFeature {
     }
 
     private static boolean usesConnection(@NotNull final java.util.Map<String, String> params) {
-        return !params.getOrDefault("connection_id", "").trim().isEmpty();
+        return !params.getOrDefault(ParameterNames.CONNECTION_ID, "").trim().isEmpty();
     }
 
     private void validateIssuerIsHttps(@NotNull final Collection<InvalidProperty> errors) {
@@ -191,10 +180,10 @@ public class JwtBuildFeature extends BuildFeature {
         // self_feature_id (rendered by the edit JSP) is the id of the feature being edited; remove
         // it so it isn't persisted, and skip the matching sibling so a feature isn't flagged
         // against its own still-persisted copy.
-        final var selfFeatureId = params.remove("self_feature_id");
+        final var selfFeatureId = params.remove(ParameterNames.SELF_FEATURE_ID);
         final var candidateName = TokenVariableNameResolver.resolve(params, oidcConnectionsManager, bt.getProject());
         credentialsService.firstClash(bt, java.util.Set.of(candidateName), selfFeatureId).ifPresent(name ->
-                errors.add(new InvalidProperty("token_variable_name",
+                errors.add(new InvalidProperty(ParameterNames.TOKEN_VARIABLE_NAME,
                         "Another build feature on this build configuration already emits the "
                                 + "variable '" + name + "'. Set a different variable name.")));
     }
@@ -203,7 +192,7 @@ public class JwtBuildFeature extends BuildFeature {
     private void validateTokenLifetime(@NotNull final java.util.Map<String, String> params,
                                        @NotNull final Collection<InvalidProperty> errors) {
         final var maxTtl = oidcSettingsManager.load().maxTokenLifetimeMinutes();
-        final var ttl = params.getOrDefault("ttl_minutes", "").trim();
+        final var ttl = params.getOrDefault(ParameterNames.TTL_MINUTES, "").trim();
         if (ttl.isEmpty()) {
             // Blank means "use the default"; issuance falls back to the default TTL.
             return;
@@ -211,19 +200,19 @@ public class JwtBuildFeature extends BuildFeature {
         try {
             final var ttlValue = Integer.parseInt(ttl);
             if (ttlValue < OidcSettings.MIN_TOKEN_LIFETIME_MINUTES || ttlValue > maxTtl) {
-                errors.add(new InvalidProperty("ttl_minutes",
+                errors.add(new InvalidProperty(ParameterNames.TTL_MINUTES,
                         "Token lifetime must be between " + OidcSettings.MIN_TOKEN_LIFETIME_MINUTES
                         + " and " + maxTtl + " minutes."));
             }
         } catch (final NumberFormatException e) {
-            errors.add(new InvalidProperty("ttl_minutes", "Token lifetime must be a valid integer."));
+            errors.add(new InvalidProperty(ParameterNames.TTL_MINUTES, "Token lifetime must be a valid integer."));
         }
     }
 
     /** Validates the inline subject dimensions used when no connection is selected. */
     private void validateSubjectDimensions(@NotNull final java.util.Map<String, String> params,
                                            @NotNull final Collection<InvalidProperty> errors) {
-        final var subjectDimensions = params.getOrDefault("subject_dimensions", "");
+        final var subjectDimensions = params.getOrDefault(ParameterNames.SUBJECT_DIMENSIONS, "");
         if (subjectDimensions.isBlank()) {
             return;
         }
@@ -232,7 +221,7 @@ public class JwtBuildFeature extends BuildFeature {
                 .filter(s -> !SubjectComposer.ALLOWED_ON_BUILD_FEATURES.contains(s))
                 .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
         if (!unknown.isEmpty()) {
-            errors.add(new InvalidProperty("subject_dimensions",
+            errors.add(new InvalidProperty(ParameterNames.SUBJECT_DIMENSIONS,
                     "Unknown subject dimension(s): " + String.join(", ", unknown)
                             + ". Allowed values: " + String.join(", ", SubjectComposer.ALLOWED_ON_BUILD_FEATURES)
                             + ", or leave blank for no optional dimensions."));

@@ -30,6 +30,7 @@ class EditorSupportTest {
     @Mock ProjectManager projectManager;
     @Mock SProject project;
     @Mock OidcConnectionsManager connectionsManager;
+    @Mock ArtifactoryConnectionsManager artifactoryConnectionsManager;
     @TempDir File tempDir;
 
     private OidcSettingsManager settingsManager;
@@ -44,7 +45,22 @@ class EditorSupportTest {
         final var server = mock(SBuildServer.class);
         lenient().when(server.getRootUrl()).thenReturn(rootUrl);
         lenient().when(server.getProjectManager()).thenReturn(projectManager);
-        new EditorSupport(server, new OidcIssuerUrlProvider(server, settingsManager), settingsManager, connectionsManager);
+        EditorSupport.initialize(server, new OidcIssuerUrlProvider(server, settingsManager), settingsManager, connectionsManager,
+                artifactoryConnectionsManager);
+    }
+
+    @Test
+    void artifactoryConnectionsForListsTheEditedProjectsConnections() {
+        final var connection = new ArtifactoryConnection("conn", "project3", "Artifactory prod",
+                new IssuanceSettings("artifactory.example.com", 5, "RS256", java.util.Set.of()),
+                "https://artifactory.example.com", "teamcityprod", "artifactory.token", "artifactory.username");
+        final var buildType = mock(SBuildType.class);
+        when(buildType.getProject()).thenReturn(project);
+        when(projectManager.findBuildTypeByExternalId("MyBuild")).thenReturn(buildType);
+        when(artifactoryConnectionsManager.listAvailable(project)).thenReturn(List.of(connection));
+
+        assertThat(EditorSupport.artifactoryConnectionsFor("buildType:MyBuild")).containsExactly(connection);
+        assertThat(EditorSupport.artifactoryConnectionsFor("buildType:Missing")).isEmpty();
     }
 
     @Test
