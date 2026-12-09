@@ -51,7 +51,7 @@ public class JwtBuildFeatureTest {
         lenient().when(buildServer.getProjectManager()).thenReturn(projectManager);
         lenient().when(projectManager.getRootProject()).thenReturn(rootProject);
         lenient().when(projectManager.getProjects()).thenReturn(List.of(rootProject));
-        new EditorSupport(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),
+        EditorSupport.initialize(buildServer, providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),
                 oidcConnectionsManager, mock(ArtifactoryConnectionsManager.class));
         feature = new JwtBuildFeature(pluginDescriptor, buildServer,
                 providerFor("https://teamcity.example.com"), new OidcSettingsManager(tempDir),

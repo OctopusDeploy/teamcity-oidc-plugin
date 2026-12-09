@@ -11,8 +11,8 @@ import java.util.List;
 
 /**
  * Server state the plugin's edit JSPs read: the issuer URL, the token lifetime limit, sample claim
- * values and the project being edited. JSPs cannot reach the plugin's Spring context, so Spring
- * constructs this once and its static methods read what it was given.
+ * values and the project being edited. JSPs cannot reach the plugin's Spring context; the static
+ * methods read the beans passed to {@link #initialize}, which the Spring-created instance calls.
  */
 public class EditorSupport {
 
@@ -27,6 +27,15 @@ public class EditorSupport {
                          @NotNull final OidcSettingsManager settingsManager,
                          @NotNull final OidcConnectionsManager oidcConnectionsManager,
                          @NotNull final ArtifactoryConnectionsManager artifactoryConnectionsManager) {
+        initialize(buildServer, issuerUrlProvider, settingsManager, oidcConnectionsManager, artifactoryConnectionsManager);
+    }
+
+    /** Sets the server state every static method reads. */
+    public static void initialize(@NotNull final SBuildServer buildServer,
+                                  @NotNull final OidcIssuerUrlProvider issuerUrlProvider,
+                                  @NotNull final OidcSettingsManager settingsManager,
+                                  @NotNull final OidcConnectionsManager oidcConnectionsManager,
+                                  @NotNull final ArtifactoryConnectionsManager artifactoryConnectionsManager) {
         staticBuildServer = buildServer;
         staticIssuerUrlProvider = issuerUrlProvider;
         staticSettingsManager = settingsManager;

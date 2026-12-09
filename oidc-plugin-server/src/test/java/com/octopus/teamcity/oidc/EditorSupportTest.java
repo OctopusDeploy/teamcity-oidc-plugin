@@ -45,7 +45,7 @@ class EditorSupportTest {
         final var server = mock(SBuildServer.class);
         lenient().when(server.getRootUrl()).thenReturn(rootUrl);
         lenient().when(server.getProjectManager()).thenReturn(projectManager);
-        new EditorSupport(server, new OidcIssuerUrlProvider(server, settingsManager), settingsManager, connectionsManager,
+        EditorSupport.initialize(server, new OidcIssuerUrlProvider(server, settingsManager), settingsManager, connectionsManager,
                 artifactoryConnectionsManager);
     }
 

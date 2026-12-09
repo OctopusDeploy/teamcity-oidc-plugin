@@ -15,8 +15,8 @@
     <bean id="oidcIssuerUrlProvider" class="com.octopus.teamcity.oidc.OidcIssuerUrlProvider"/>
     <bean id="oidcSettingsController" class="com.octopus.teamcity.oidc.OidcSettingsController"/>
     <bean id="keyRotationScheduler" class="com.octopus.teamcity.oidc.KeyRotationScheduler"/>
-    <!-- No other bean references editorSupport. Its constructor stores the server, issuer URL provider and
-         settings manager in static fields that the edit JSPs read, so it must stay eagerly created. -->
+    <!-- No other bean references editorSupport. Its constructor calls EditorSupport.initialize, which stores
+         the beans the edit JSPs read; the bean must stay eagerly created. -->
     <bean id="editorSupport" class="com.octopus.teamcity.oidc.EditorSupport"/>
     <bean id="jwtBuildFeature" class="com.octopus.teamcity.oidc.JwtBuildFeature" />
     <bean id="jwtIssuanceService" class="com.octopus.teamcity.oidc.JwtIssuanceService" />
@@ -28,9 +28,7 @@
             </list>
         </constructor-arg>
     </bean>
-    <bean id="guardedHttpsClient" class="com.octopus.teamcity.oidc.GuardedHttpsClient">
-        <constructor-arg ref="outboundAddressGuard"/>
-    </bean>
+    <bean id="guardedHttpsClient" class="com.octopus.teamcity.oidc.GuardedHttpsClient"/>
     <bean id="artifactoryConnectionsManager" class="com.octopus.teamcity.oidc.ArtifactoryConnectionsManager"/>
     <bean id="artifactoryTokenExchange" class="com.octopus.teamcity.oidc.ArtifactoryTokenExchange"/>
     <bean id="artifactoryTokenIssuer" class="com.octopus.teamcity.oidc.ArtifactoryTokenIssuer"/>
