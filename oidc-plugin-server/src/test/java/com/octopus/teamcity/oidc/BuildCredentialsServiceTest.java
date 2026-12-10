@@ -117,6 +117,18 @@ class BuildCredentialsServiceTest {
     }
 
     @Test
+    void mergesEveryHandlersBuildLogInHandlerOrder() {
+        final var first = new BuildLogBlock("first", List.of("a"));
+        final var second = new BuildLogBlock("second", List.of("b"));
+        final var a = new FakeHandler("type-a", new BuildCredentials(Map.of(), Map.of("a", "1"), List.of(first)));
+        final var b = new FakeHandler("type-b", new BuildCredentials(Map.of(), Map.of("b", "2"), List.of(second)));
+
+        final var credentials = new BuildCredentialsService(List.of(a, b)).credentialsFor(build(1, "type-a", "type-b"));
+
+        assertThat(credentials.buildLog()).containsExactly(first, second);
+    }
+
+    @Test
     void cachesPerBuildSoEveryCallerSeesTheSameValues() {
         final var a = new FakeHandler("type-a", new BuildCredentials(Map.of("jwt.token", "t"), Map.of()));
         final var service = new BuildCredentialsService(List.of(a));

@@ -6,7 +6,9 @@ import jetbrains.buildServer.serverSide.SProject;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -21,13 +23,14 @@ import static com.octopus.teamcity.oidc.LogSanitizer.sanitize;
 /**
  * Issues each Artifactory Access Token feature's access token and username at build start: signs
  * a JWT with the feature's connection settings and exchanges it with Artifactory. The build never
- * receives the JWT.
+ * receives the JWT. Each feature also gets a build log block describing its token, without the token.
  */
 public class ArtifactoryTokenIssuer implements BuildCredentialsHandler {
 
     public static final String FEATURE_TYPE = "artifactory-access-token";
 
     private static final Logger LOG = Logger.getLogger(ArtifactoryTokenIssuer.class.getName());
+    private static final String BUILD_LOG_BLOCK = "Obtaining Artifactory access token via OIDC";
 
     private final OidcIssuerUrlProvider issuerUrlProvider;
     private final JwtMinter minter;
@@ -81,6 +84,7 @@ public class ArtifactoryTokenIssuer implements BuildCredentialsHandler {
         final var secrets = new HashMap<String, String>();
         final var values = new HashMap<String, String>();
         final var emitted = new HashSet<String>();
+        final var buildLog = new ArrayList<BuildLogBlock>();
         for (final var feature : features) {
             final var connection = resolve(project, feature.getParameters().getOrDefault(ParameterNames.CONNECTION_ID, "").trim());
             for (final var name : List.of(connection.tokenVariableName(), connection.usernameVariableName())) {
@@ -93,8 +97,9 @@ public class ArtifactoryTokenIssuer implements BuildCredentialsHandler {
             final var token = exchange(build, project, connection, sign(build, connection, issuerUrl));
             secrets.put(connection.tokenVariableName(), token.accessToken());
             values.put(connection.usernameVariableName(), token.username());
+            buildLog.add(buildLogBlock(project, connection, token));
         }
-        return new BuildCredentials(secrets, values);
+        return new BuildCredentials(secrets, values, buildLog);
     }
 
     private ArtifactoryConnection resolve(final SProject project, final String connectionId) {
@@ -135,6 +140,29 @@ public class ArtifactoryTokenIssuer implements BuildCredentialsHandler {
             LOG.warning("JWT plugin: build " + build.getBuildId() + ": " + e.getMessage());
             throw new RuntimeException(e.getMessage());
         }
+    }
+
+    private static BuildLogBlock buildLogBlock(final SProject project, final ArtifactoryConnection connection,
+                                               final ArtifactoryToken token) {
+        final var lines = List.of(
+                "Connection: " + connection.displayName() + " (" + connection.id() + ") in project "
+                        + owningProjectExternalId(project, connection),
+                "Artifactory URL: " + connection.artifactoryUrl(),
+                "Provider: " + connection.providerName(),
+                "Username: " + token.username(),
+                "Expires in: " + (token.expiresInSeconds() > 0
+                        ? describe(Duration.ofSeconds(token.expiresInSeconds()))
+                        : "not reported by Artifactory"));
+        return new BuildLogBlock(BUILD_LOG_BLOCK, lines.stream().map(LogSanitizer::sanitize).toList());
+    }
+
+    /** For example "4h", "1h 30m" or "1m 30s". */
+    private static String describe(final Duration duration) {
+        final var parts = new ArrayList<String>();
+        if (duration.toHours() > 0) parts.add(duration.toHours() + "h");
+        if (duration.toMinutesPart() > 0) parts.add(duration.toMinutesPart() + "m");
+        if (duration.toSecondsPart() > 0) parts.add(duration.toSecondsPart() + "s");
+        return String.join(" ", parts);
     }
 
     /** The external id of the project in the build's path that owns the connection. */

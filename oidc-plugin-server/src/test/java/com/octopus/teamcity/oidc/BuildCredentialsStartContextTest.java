@@ -2,9 +2,14 @@ package com.octopus.teamcity.oidc;
 
 import com.nimbusds.jwt.SignedJWT;
 import jetbrains.buildServer.ExtensionHolder;
+import jetbrains.buildServer.messages.Status;
+import jetbrains.buildServer.serverSide.buildLog.BuildLog;
+import jetbrains.buildServer.serverSide.buildLog.MessageAttrs;
 import jetbrains.buildServer.serverSide.*;
 import jetbrains.buildServer.users.SUser;
 import org.assertj.core.api.AssertionsForClassTypes;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,6 +21,7 @@ import java.io.File;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
@@ -379,5 +385,45 @@ public class BuildCredentialsStartContextTest {
         verify(buildStartContext, times(2)).addSharedParameter(eq("jwt.token"), captor.capture());
 
         assertThat(captor.getAllValues().get(0)).isEqualTo(captor.getAllValues().get(1));
+    }
+
+    @Test
+    public void writesEachBuildLogBlockToTheRunningBuild() {
+        final var credentials = new BuildCredentials(Map.of("a.token", "t"), Map.of(), List.of(
+                new BuildLogBlock("First", List.of("one", "two")),
+                new BuildLogBlock("Second", List.of("three"))));
+        final var handler = new BuildCredentialsHandler() {
+            @Override public @NotNull String featureType() { return "fake"; }
+            @Override public @NotNull Set<String> parameterNames(@NotNull final Map<String, String> featureParameters,
+                                                                @Nullable final SProject project) { return Set.of(); }
+            @Override public @NotNull BuildCredentials issue(@NotNull final SBuild build) { return credentials; }
+        };
+        final var buildLog = mock(BuildLog.class);
+        when(buildStartContext.getBuild()).thenReturn(runningBuild);
+        when(runningBuild.getBuildFeaturesOfType("fake")).thenReturn(List.of(jwtBuildFeatureBuildFeatureDescriptor));
+        when(runningBuild.getBuildLog()).thenReturn(buildLog);
+
+        new BuildCredentialsStartContext(extensionHolder, new BuildCredentialsService(List.of(handler)))
+                .updateParameters(buildStartContext);
+
+        final var inOrder = inOrder(buildLog);
+        inOrder.verify(buildLog).openBlock(eq("First"), any(), any(MessageAttrs.class));
+        inOrder.verify(buildLog).message(eq("one"), eq(Status.NORMAL), any(MessageAttrs.class));
+        inOrder.verify(buildLog).message(eq("two"), eq(Status.NORMAL), any(MessageAttrs.class));
+        inOrder.verify(buildLog).closeBlock(eq("First"), any(), any(), any());
+        inOrder.verify(buildLog).openBlock(eq("Second"), any(), any(MessageAttrs.class));
+        inOrder.verify(buildLog).message(eq("three"), eq(Status.NORMAL), any(MessageAttrs.class));
+        inOrder.verify(buildLog).closeBlock(eq("Second"), any(), any(), any());
+        inOrder.verifyNoMoreInteractions();
+    }
+
+    @Test
+    public void writesNothingToTheBuildLogWhenNoHandlerDescribesItsCredentials() {
+        enableBuildFeature(Map.of());
+        stubTrigger();
+
+        newContext().updateParameters(buildStartContext);
+
+        verify(runningBuild, never()).getBuildLog();
     }
 }
