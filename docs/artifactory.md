@@ -19,14 +19,17 @@ When Artifactory cannot reach the TeamCity root URL, for example because TeamCit
 
 ### 1. Create an OIDC integration in Artifactory
 
-In the JFrog Platform UI, go to **Administration → General Management → Manage Integrations → OpenID Connect → New Integration**.
+In the JFrog Platform UI, go to **Administration → General Management → Manage Integrations**, then click **New Integration → OpenID Connect**.
 
-- **Provider name:** a stable identifier (e.g. `teamcity`).
-- **Provider type:** Generic OpenID Connect
+- **Provider Name:** a stable identifier (e.g. `teamcity`). The connection's **Provider name** must be the same.
+- **Provider Type:** Generic OpenID Connect.
+- **Description:** optional.
 - **Provider URL:** your TeamCity root URL (e.g. `https://teamcity.example.com`), or the value of **Override issuer URL** if one is configured under Administration → OIDC / JWT. No trailing slash.
 - **Audience:** the host of your Artifactory URL (e.g. `artifactory.example.com`), which is the connection's default audience. Any other value works if you enter the same value as the connection's **Audience**.
+- **Token Issuer:** leave blank, or enter the same value as **Provider URL**. JFrog needs it only when the token's `iss` differs from the Provider URL, and the plugin's issuer is the Provider URL.
+- **Use Default Proxy Configuration:** sends Artifactory's requests for the discovery document and JWKS through Artifactory's default HTTP proxy. Enable it only when Artifactory needs that proxy to reach the Provider URL.
 
-You will add an identity mapping in step 4.
+Save the integration. You will add an identity mapping in step 4.
 
 ### 2. Create an Artifactory (OIDC) connection
 
@@ -54,11 +57,12 @@ A build can have more than one Artifactory Access Token feature if their connect
 
 ### 4. Add an identity mapping in Artifactory
 
-Identity mappings restrict which tokens this integration will accept and define the permissions the resulting access token receives. On the integration you created in the Artifactory UI, click **Add Identity Mapping**.
+Identity mappings restrict which tokens this integration will accept and define the permissions the resulting access token receives. Open the integration you created, select the **Global** tab under **Identity Mappings**, and click **Add Identity Mapping**. The plugin's exchange request does not name a JFrog project, so Artifactory never evaluates mappings on the **Project** tab.
 
-- **Name:** a descriptive label (e.g. `teamcity-myapp-backend`)
-- **Priority:** `1` (lower numbers are evaluated first; put tighter rules ahead of broader ones)
-- **Claims (JSON):**
+- **Name:** a descriptive label (e.g. `teamcity-myapp-backend`).
+- **Priority:** `1`. Lower numbers are evaluated first; put tighter rules ahead of broader ones.
+- **Description:** optional.
+- **Claims JSON:** select **JSON** and enter:
 
   ```json
   {
@@ -70,8 +74,17 @@ Identity mappings restrict which tokens this integration will accept and define 
 
   Replace `iss` with your actual issuer URL, `aud` with the connection's audience, and `sub` with `project:<project_internal_id>:build_type:<build_type_internal_id>` for the build you want to trust. The internal IDs are visible in the build type URL (`.../buildType/bt42`) and are immutable across renames. JFrog supports `*` wildcards in claim values, so `"sub": "project:project7:build_type:*"` trusts any build type in that project.
 
-- **Token scope:** `applied-permissions/groups` is the recommended scope — select a group that has push rights to the target Docker repository. Avoid `applied-permissions/admin`.
-- **Token expiry:** match your typical build duration (e.g. `1800` seconds).
+Under **Access Token Settings**:
+
+- **Self Revocable OIDC Token:** leave unchecked. The plugin never revokes the token.
+- **Token scope** and **User:** the **User** is the username Artifactory returns with the token. The build receives it in the connection's username parameter, and Docker logs in with it. The scope sets the token's permissions:
+  - **User:** the user's permissions. If the user does not exist, Artifactory treats it as a transient user with the groups set to **Automatically Join New Users**.
+  - **Group:** the selected group's permissions, plus those of the groups set to **Automatically Join New Users**. Select a group with **Deploy/Cache** permission on the target Docker repository.
+  - Avoid **Admin**.
+
+  **Add Scope** combines scopes, for example User and Group, on Artifactory 7.104.1 and later.
+- **Service:** `artifactory`, which serves Docker repositories, or **All**.
+- **Token Expiration time (In Minutes):** at most 1440. Docker Support logs in at build start, but every later `docker pull` or `docker push` authenticates with the same token; set the expiry to outlast the longest build that uses it. The build log's **Obtaining Artifactory access token via OIDC** block shows the expiry Artifactory set.
 
 Add one identity mapping per build type that needs access, or a single mapping with a wildcard `sub` if a whole project should share permissions.
 
@@ -202,7 +215,7 @@ With either approach:
 - `curl -fsS https://teamcity.example.com/.well-known/openid-configuration` should return JSON from a host that can reach Artifactory. If JFrog cannot fetch this or the JWKS, the token exchange fails with a signature-verification error.
 - `invalid subject token issuer` from the exchange endpoint means the `iss` claim in the JWT does not match the **Provider URL** on the integration. Check for trailing slashes and `http` vs `https` mismatches.
 - When a script's exchange returns `no identity mapping found`, decode the JWT at jwt.io and compare every claim against the mapping JSON; the comparison is exact apart from `*` wildcards.
-- If `docker push` returns `unauthorized` despite a successful login, check the group selected on the identity mapping — it must have **Deploy/Cache** permission on the target Docker repository.
+- If `docker push` returns `unauthorized` despite a successful login, check that the identity mapping's user or group has **Deploy/Cache** permission on the target Docker repository, and that the token had not expired by the time of the push.
 
 ### "Try Exchange" does not work with Artifactory
 
