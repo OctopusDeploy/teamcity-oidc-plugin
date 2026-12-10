@@ -139,6 +139,10 @@ final class SharedStack {
             .withNetworkAliases(TC_INTERNAL_ALIAS)
             .withExposedPorts(TC_PORT)
             .withEnv("TEAMCITY_SERVER_OPTS", "-Dteamcity.startup.maintenance=false"
+                    // Each bundled tool (Maven, dotCover, ReSharper CLT, IntelliJ) the server installs
+                    // after startup changes the agent plugins and pushes an upgrade to the agent, which
+                    // cancels any build starting at that moment with AgentIsUpgradingException.
+                    + " -Dteamcity.tools.bundled.installOnStartup=false"
                     // octopus-tls resolves to a Docker-internal (site-local) IP — bypass the
                     // private-address SSRF check so Try Exchange can reach it in this test env.
                     + " -Dteamcity.oidc.allowPrivateExchangeUrls=true")
