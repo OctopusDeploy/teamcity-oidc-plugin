@@ -67,7 +67,7 @@ public class ArtifactoryConnectionProvider extends OAuthProvider {
         return "url: " + url
                 + "\nprovider: " + params.getOrDefault(ParameterNames.ARTIFACTORY_PROVIDER_NAME, "")
                 + "\n" + IssuanceSettingsForm.describe(ArtifactoryConnection.issuanceParams(params, url))
-                + "\nvars: %" + tokenVariableName(params) + "%, %" + usernameVariableName(params) + "%";
+                + "\nvars: %" + usernameVariableName(params) + "%, %" + tokenVariableName(params) + "%";
     }
 
     @Override
