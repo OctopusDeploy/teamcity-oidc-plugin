@@ -13,6 +13,8 @@ The parameters exist before the first step runs, so Docker Support can use them 
 
 Your TeamCity server must be reachable from Artifactory at `<issuer>/.well-known/openid-configuration` and `<issuer>/.well-known/jwks.json` — Artifactory fetches the JWKS to verify token signatures. Artifactory must be reachable from the TeamCity server, not from the agents.
 
+When Artifactory cannot reach the TeamCity root URL, for example because TeamCity requires a client certificate, publish both paths through a host Artifactory can reach, such as a reverse proxy in front of TeamCity. Set **Override issuer URL** under Administration → OIDC / JWT to that host's URL; the plugin then uses it as the issuer in every JWT and in the discovery document's `jwks_uri`.
+
 ## Setup
 
 ### 1. Create an OIDC integration in Artifactory
@@ -40,7 +42,7 @@ In the project that owns the builds, or a parent project, go to **Edit Project �
 | Token lifetime (minutes) | `10` | Lifetime of the JWT. The JWT is used once, for the exchange; the access token's expiry is set on the identity mapping in Artifactory. |
 | Audience (`aud`) | The Artifactory URL's host | Must match the integration's **Audience**. |
 | Signing algorithm | RS256 | RS256, RS384 or ES256. |
-| Subject scoping | None | Dimensions added to the `sub` claim; see [Restricting access further](#restricting-access-further). |
+| Subject scoping | None | Dimensions added to the `sub` claim; see [Add an identity mapping](#4-add-an-identity-mapping-in-artifactory) and [Restricting access further](#restricting-access-further). |
 
 The token parameter and username parameter names may contain only letters, digits, `.`, `_` and `-`, and must differ from each other.
 
@@ -73,12 +75,24 @@ Identity mappings restrict which tokens this integration will accept and define 
 
 Add one identity mapping per build type that needs access, or a single mapping with a wildcard `sub` if a whole project should share permissions.
 
+To trust every build that uses the connection, enable the **connection** subject dimension on the connection and set `sub` to:
+
+```json
+{
+  "sub": "connection_project:project3:connection:PROJECT_EXT_12:*"
+}
+```
+
+`project3` is the internal id of the project that owns the connection, and `PROJECT_EXT_12` is the connection's id. The mapping keeps matching as build configurations and sub-projects are added under that project. It also matches any build configuration that anyone with edit rights in that project tree points at the connection; put the connection on the narrowest project that covers the builds that need it. See [Subject claim](configuration.md#subject-claim).
+
 ## Logging in to Docker with the token
 
 A Docker Registry connection's username and password fields can reference the feature's parameters. Set them to:
 
 - **Username:** `%artifactory.username%`
 - **Password:** `%artifactory.token%`
+
+The Docker Registry connection's URL is the registry host, which can differ from the Artifactory (OIDC) connection's Artifactory URL. For example, a JFrog Platform at `https://artifactory.example.com` may serve Docker images from `docker.artifactory.example.com`.
 
 Docker Support resolves the references when it logs in, before the first step. Every build that logs in through the connection then needs the Artifactory Access Token feature; a build without it has no value for the parameters and its login fails.
 
