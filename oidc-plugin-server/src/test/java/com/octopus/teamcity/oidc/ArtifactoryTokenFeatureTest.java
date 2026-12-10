@@ -64,7 +64,7 @@ class ArtifactoryTokenFeatureTest {
                 "connection: Artifactory prod (project _Root)\n"
                         + "url: https://artifactory.example.com\n"
                         + "provider: teamcityprod\n"
-                        + "vars: %artifactory.token%, %artifactory.username%");
+                        + "vars: %artifactory.username%, %artifactory.token%");
     }
 
     @Test

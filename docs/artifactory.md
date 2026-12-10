@@ -174,6 +174,8 @@ See the [Subject claim](configuration.md#subject-claim) section of the Configura
 
 ## Troubleshooting
 
+A successful exchange adds an **Obtaining Artifactory access token via OIDC** block to the start of the build log, one per build feature. It shows the connection and the project that owns it, the Artifactory URL, the provider, the username and how long the token lasts. It never shows the token.
+
 A failed exchange fails the build before it reaches an agent. The build's problem names the connection, its Artifactory URL and provider, and the reason:
 
 - `HTTP 403: no identity mapping found` means Artifactory verified the JWT but no identity mapping matched it. Compare the mapping's claims with the connection's issuer, audience and subject.

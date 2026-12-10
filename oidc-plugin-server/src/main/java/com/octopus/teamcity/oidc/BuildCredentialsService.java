@@ -109,12 +109,14 @@ public class BuildCredentialsService {
     private BuildCredentials issue(final SBuild build) {
         final var secrets = new LinkedHashMap<String, String>();
         final var values = new LinkedHashMap<String, String>();
+        final var buildLog = new ArrayList<BuildLogBlock>();
         for (final var handler : handlers) {
             final var issued = handler.issue(build);
             addRejectingDuplicates(issued.secrets(), secrets, values, secrets);
             addRejectingDuplicates(issued.values(), secrets, values, values);
+            buildLog.addAll(issued.buildLog());
         }
-        return new BuildCredentials(secrets, values);
+        return new BuildCredentials(secrets, values, buildLog);
     }
 
     private static void addRejectingDuplicates(final Map<String, String> issued,

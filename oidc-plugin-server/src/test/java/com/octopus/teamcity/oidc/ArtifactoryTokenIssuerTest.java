@@ -306,4 +306,64 @@ class ArtifactoryTokenIssuerTest {
         });
         verify(exchange, never()).exchange(any(), any());
     }
+
+    @Test
+    void describesTheTokenForTheBuildLogWithoutTheToken() throws Exception {
+        withFeatures("PROJECT_EXT_9");
+        final var connection = connection("PROJECT_EXT_9");
+        resolves(connection);
+        when(exchange.exchange(connection, JWT)).thenReturn(
+                new ArtifactoryToken("secret-access-token", "teamcityprod/teamcity-legacy", 14400));
+
+        final var buildLog = issuer.issue(build).buildLog();
+
+        assertThat(buildLog).containsExactly(new BuildLogBlock("Obtaining Artifactory access token via OIDC", List.of(
+                "Connection: Artifactory PROJECT_EXT_9 (PROJECT_EXT_9) in project _Root",
+                "Artifactory URL: https://artifactory.example.com",
+                "Provider: teamcityprod",
+                "Username: teamcityprod/teamcity-legacy",
+                "Expires in: 4h")));
+    }
+
+    @Test
+    void describesEachFeaturesTokenInItsOwnBlock() throws Exception {
+        withFeatures("PROJECT_EXT_1", "PROJECT_EXT_2");
+        final var first = connection("PROJECT_EXT_1", "a.token", "a.username");
+        final var second = connection("PROJECT_EXT_2", "b.token", "b.username");
+        resolves(first);
+        resolves(second);
+        when(exchange.exchange(first, JWT)).thenReturn(new ArtifactoryToken("t1", "first-user", 5400));
+        when(exchange.exchange(second, JWT)).thenReturn(new ArtifactoryToken("t2", "second-user", 90));
+
+        final var buildLog = issuer.issue(build).buildLog();
+
+        assertThat(buildLog).hasSize(2);
+        assertThat(buildLog.get(0).lines()).contains(
+                "Connection: Artifactory PROJECT_EXT_1 (PROJECT_EXT_1) in project _Root",
+                "Username: first-user", "Expires in: 1h 30m");
+        assertThat(buildLog.get(1).lines()).contains(
+                "Connection: Artifactory PROJECT_EXT_2 (PROJECT_EXT_2) in project _Root",
+                "Username: second-user", "Expires in: 1m 30s");
+    }
+
+    @Test
+    void saysWhenArtifactoryReportsNoExpiry() throws Exception {
+        withFeatures("PROJECT_EXT_9");
+        final var connection = connection("PROJECT_EXT_9");
+        resolves(connection);
+        when(exchange.exchange(connection, JWT)).thenReturn(new ArtifactoryToken("t", "u", 0));
+
+        assertThat(issuer.issue(build).buildLog().getFirst().lines())
+                .contains("Expires in: not reported by Artifactory");
+    }
+
+    @Test
+    void replacesLineBreaksInTheDescription() throws Exception {
+        withFeatures("PROJECT_EXT_9");
+        final var connection = connection("PROJECT_EXT_9");
+        resolves(connection);
+        when(exchange.exchange(connection, JWT)).thenReturn(new ArtifactoryToken("t", "user\nForged: line", 1));
+
+        assertThat(issuer.issue(build).buildLog().getFirst().lines()).contains("Username: user_Forged: line");
+    }
 }

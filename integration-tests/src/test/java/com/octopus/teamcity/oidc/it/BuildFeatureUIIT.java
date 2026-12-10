@@ -476,7 +476,7 @@ public class BuildFeatureUIIT {
             saveBuildFeature(page);
 
             PlaywrightAssertions.assertThat(page.locator("body"))
-                    .containsText("vars: %artifactory.token%, %artifactory.username%");
+                    .containsText("vars: %artifactory.username%, %artifactory.token%");
         }
     }
 

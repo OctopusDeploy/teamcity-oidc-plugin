@@ -146,7 +146,7 @@ class ArtifactoryConnectionProviderTest {
         assertThat(description)
                 .contains("url: https://artifactory.example.com")
                 .contains("provider: teamcityprod")
-                .contains("vars: %artifactory.token%, %artifactory.username%")
+                .contains("vars: %artifactory.username%, %artifactory.token%")
                 .contains("aud: artifactory.example.com")
                 .contains("ttl: 5m")
                 .contains("alg: RS256");

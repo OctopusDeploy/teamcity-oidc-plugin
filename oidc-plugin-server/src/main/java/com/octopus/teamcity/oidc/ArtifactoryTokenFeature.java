@@ -77,7 +77,7 @@ public class ArtifactoryTokenFeature extends BuildFeature {
                 + " (project " + (owner == null ? connection.projectId() : owner.getExternalId()) + ")"
                 + "\nurl: " + connection.artifactoryUrl()
                 + "\nprovider: " + connection.providerName()
-                + "\nvars: %" + connection.tokenVariableName() + "%, %" + connection.usernameVariableName() + "%";
+                + "\nvars: %" + connection.usernameVariableName() + "%, %" + connection.tokenVariableName() + "%";
     }
 
     @Override

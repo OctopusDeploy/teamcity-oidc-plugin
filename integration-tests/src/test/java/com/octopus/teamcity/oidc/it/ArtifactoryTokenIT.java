@@ -78,6 +78,21 @@ public class ArtifactoryTokenIT {
     }
 
     @Test
+    void buildLogDescribesTheIssuedToken() throws Exception {
+        final var buildId = runBuild(ISSUED_BUILD_ID);
+        tc.waitForBuildFinish(buildId);
+        final var log = buildLog(buildId);
+
+        assertThat(log).as(log).containsPattern("Obtaining Artifactory access token via OIDC\\R"
+                + "\\s+.*Connection: Fake Artifactory \\(PROJECT_EXT_\\d+\\) in project " + PROJECT_ID + "\\R"
+                + "\\s+.*Artifactory URL: https://teamcity-tls:9443\\R"
+                + "\\s+.*Provider: teamcityprod\\R"
+                + "\\s+.*Username: teamcityprod/teamcity-legacy\\R"
+                + "\\s+.*Expires in: 4h\\R");
+        assertThat(log).doesNotContain(FAKE_TOKEN);
+    }
+
+    @Test
     void buildDoesNotReceiveTheJwt() throws Exception {
         final var buildId = runBuild(ISSUED_BUILD_ID);
         tc.waitForBuildFinish(buildId);
